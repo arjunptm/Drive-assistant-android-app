@@ -40,7 +40,7 @@ object XiaomiAutostart {
             val mode = method.invoke(ops, OP_AUTOSTART, Process.myUid(), context.packageName) as Int
             mode == AppOpsManager.MODE_ALLOWED
         } catch (e: Exception) {
-            Log.w(TAG, "Autostart-Status nicht lesbar: ${e.message}")
+            Log.w(TAG, "Autostart-Status nicht lesbar: ${e.javaClass.simpleName}")
             null
         }
     }
@@ -63,7 +63,7 @@ object XiaomiAutostart {
                 context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 return
             } catch (e: Exception) {
-                Log.w(TAG, "Einstellungen nicht zu oeffnen: ${e.message}")
+                Log.w(TAG, "Einstellungen nicht zu oeffnen: ${e.javaClass.simpleName}")
             }
         }
     }

@@ -74,7 +74,7 @@ class DeviceService : Service() {
             try {
                 ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
-                Log.w(TAG, "Start nicht moeglich: ${e.message}")
+                Log.w(TAG, "Start nicht moeglich: ${e.javaClass.simpleName}")
             }
         }
 
@@ -118,7 +118,7 @@ class DeviceService : Service() {
             foregroundOk = true
         } catch (e: Exception) {
             // Letzte Verteidigungslinie: lieber kein Dienst als App-Crash
-            Log.w(TAG, "startForeground fehlgeschlagen: ${e.message}")
+            Log.w(TAG, "startForeground fehlgeschlagen: ${e.javaClass.simpleName}")
             stopSelf()
             return
         }
@@ -182,7 +182,7 @@ class DeviceService : Service() {
                 ComponentName(this, MapsNotificationListenerService::class.java)
             )
         } catch (e: Exception) {
-            Log.w(TAG, "requestRebind: ${e.message}")
+            Log.w(TAG, "requestRebind: ${e.javaClass.simpleName}")
         }
     }
 
@@ -218,7 +218,7 @@ class DeviceService : Service() {
             getSystemService(NotificationManager::class.java)
                 .notify(NOTIF_ID, buildNotification(textRes))
         } catch (e: Exception) {
-            Log.w(TAG, "notify: ${e.message}")
+            Log.w(TAG, "notify: ${e.javaClass.simpleName}")
         }
     }
 

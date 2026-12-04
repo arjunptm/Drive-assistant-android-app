@@ -119,7 +119,7 @@ object BackgroundScan {
         val rc = try {
             scanner.startScan(listOf(filter), settingsBuilder.build(), pi)
         } catch (e: Exception) {
-            Log.w(TAG, "startScan(PendingIntent) Fehler: ${e.message}")
+            Log.w(TAG, "startScan(PendingIntent) Fehler: ${e.javaClass.simpleName}")
             -1
         }
         _active.value = rc == 0
@@ -132,7 +132,7 @@ object BackgroundScan {
         try {
             adapter(ctx)?.bluetoothLeScanner?.stopScan(pendingIntent(ctx))
         } catch (e: Exception) {
-            Log.w(TAG, "stopScan: ${e.message}")
+            Log.w(TAG, "stopScan: ${e.javaClass.simpleName}")
         }
         _active.value = false
         Log.i(TAG, "Hintergrund-Scan gestoppt")

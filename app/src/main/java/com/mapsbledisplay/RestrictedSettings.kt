@@ -43,7 +43,7 @@ object RestrictedSettings {
                 AppOpsManager.MODE_ALLOWED
         } catch (e: Exception) {
             // Op unbekannt: sicherheitshalber Anleitung zeigen (App kam aus dem Browser)
-            Log.w(TAG, "Status nicht lesbar: ${e.message}")
+            Log.w(TAG, "Status nicht lesbar: ${e.javaClass.simpleName}")
             true
         }
     }
@@ -83,7 +83,7 @@ object RestrictedSettings {
                 context.startActivity(detail)
                 return
             } catch (e: Exception) {
-                Log.w(TAG, "Detailseite nicht verfuegbar: ${e.message}")
+                Log.w(TAG, "Detailseite nicht verfuegbar: ${e.javaClass.simpleName}")
             }
         }
         context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))

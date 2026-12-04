@@ -7,9 +7,8 @@ package com.mapsbledisplay
  * WICHTIG: Google Maps hat KEINE offizielle API dafuer. Die genauen Strings
  * unterscheiden sich je nach App-Version, Sprache und Verkehrsmittel. Dieser
  * Parser ist daher bewusst heuristisch (Schluesselwoerter + Regex) und deckt
- * Deutsch und Englisch ab. Wenn ein Manoever nicht erkannt wird, hilft der
- * Debug-Log im NotificationListenerService, die echten Strings zu sehen und
- * die Wortlisten unten zu ergaenzen.
+ * Deutsch und Englisch ab. Weitere Varianten lassen sich mit synthetischen Testfaellen
+ * in NavParserTest pruefen.
  */
 object NavParser {
 

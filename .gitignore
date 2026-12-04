@@ -10,3 +10,7 @@
 local.properties
 /app/build
 /keystore.properties
+
+# Keep local signing material outside version control.
+*.keystore
+*.jks
