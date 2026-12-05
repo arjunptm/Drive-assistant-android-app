@@ -42,7 +42,7 @@ class DevicePresenceService : CompanionDeviceService() {
 
     private fun appeared(address: String) {
         val mac = address.uppercase()
-        if (BackgroundScan.isPaused(this)) {
+        if (!CompanionPairing.matches(this, mac) || BackgroundScan.isPaused(this)) {
             Log.i(TAG, "Drive Assistant sichtbar, Auto-Verbinden pausiert")
             return
         }

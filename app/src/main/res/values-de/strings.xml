@@ -51,7 +51,7 @@
     <string name="setup_autostart_body">Dein Handy beendet Apps im Hintergrund sehr gründlich. Mit Autostart darf Drive Assistant von selbst starten, sobald du dein Display einschaltest.\n\nTippe unten auf den Knopf und schalte Drive Assistant in der Liste ein. Steht der Schalter schon auf an: einmal aus- und wieder einschalten.</string>
 
     <string name="setup_pair_title">Drive Assistant koppeln</string>
-    <string name="setup_pair_body">Schalte jetzt deinen Drive Assistant ein – er zeigt den Warte-Bildschirm.\n\nTippe dann auf „Jetzt koppeln“ und bestätige den Dialog. Ab dann startet dein Handy die App von selbst, sobald du das Display einschaltest.</string>
+    <string name="setup_pair_body">Öffne die Einstellungen auf der Uhr und drücke B zum Koppeln. Wähle hier KeychainOS und vergleiche die sechs Ziffern auf beiden Geräten. Bestätige nur, wenn sie übereinstimmen.</string>
     <string name="setup_pair_action">Jetzt koppeln</string>
     <string name="setup_connect_body">Schalte jetzt deinen Drive Assistant ein – er zeigt den Warte-Bildschirm – und tippe auf den Knopf. Danach verbindet sich die App automatisch.</string>
 

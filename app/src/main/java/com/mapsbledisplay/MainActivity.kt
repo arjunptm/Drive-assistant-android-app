@@ -25,8 +25,6 @@ class MainActivity : AppCompatActivity() {
         private const val DOT_GREEN = 0xFF2E7D32.toInt()
         private const val DOT_RED = 0xFFC62828.toInt()
 
-        /** Kopplungsdialog pro App-Start nur einmal von selbst anbieten. */
-        private var pairOffered = false
     }
 
     private lateinit var binding: ActivityMainBinding
@@ -56,7 +54,7 @@ class MainActivity : AppCompatActivity() {
     private val pairLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        CompanionPairing.finish(this)
+        CompanionPairing.finish(this, result.data.takeIf { result.resultCode == Activity.RESULT_OK })
         refreshPairUi()
         if (result.resultCode == Activity.RESULT_OK && CompanionPairing.isPaired(this)) {
             toast(getString(R.string.pair_done))
@@ -80,7 +78,6 @@ class MainActivity : AppCompatActivity() {
         // (keine eigenen Dialoge hier, sonst ueberlagern sie sich). Danach:
         // Berechtigungen anfragen bzw. Auto-Verbinden scharf schalten.
         if (!SetupActivity.isDone(this)) {
-            pairOffered = true
             SetupActivity.start(this)
         } else if (hasAllPermissions()) {
             autoArmed = true
@@ -108,7 +105,6 @@ class MainActivity : AppCompatActivity() {
         // noch gespeichertes Maps-Bitmap statt des sauberen Vektorpfeils.
         binding.btnTest.setOnClickListener {
             BleManager.sendRaw("turn-right|200 m|Teststrasse")
-            BleManager.sendIcon(byteArrayOf('I'.code.toByte(), 0, 0))
             toast(getString(R.string.test_sent))
         }
 
@@ -116,10 +112,18 @@ class MainActivity : AppCompatActivity() {
             androidx.appcompat.widget.PopupMenu(this, view).apply {
                 menu.add(0, 1, 0, R.string.menu_setup)
                 menu.add(0, 2, 1, R.string.menu_help)
+                menu.add(0, 3, 2, R.string.forget_phone)
                 setOnMenuItemClickListener { item ->
                     when (item.itemId) {
                         1 -> SetupActivity.start(this@MainActivity)
                         2 -> showHelpDialog()
+                        3 -> androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                            .setMessage(R.string.forget_instructions)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.forget_phone) { _, _ ->
+                                CompanionPairing.forget(this@MainActivity)
+                                refreshPairUi()
+                            }.show()
                     }
                     true
                 }
@@ -161,11 +165,6 @@ class MainActivity : AppCompatActivity() {
         BackgroundScan.start(this)
         // Noch nicht gekoppelt: einmal die Kopplung anbieten, BEVOR verbunden
         // wird - verbunden advertised das Geraet nicht und der Dialog faende es nicht.
-        if (needsPairing() && !pairOffered && BleManager.isBluetoothOn()) {
-            pairOffered = true
-            startPairing()
-            return
-        }
         if (CompanionPairing.inProgress) return
         if (BleManager.isBluetoothOn() &&
             BleManager.state.value == BleManager.State.DISCONNECTED
@@ -177,8 +176,7 @@ class MainActivity : AppCompatActivity() {
         CompanionPairing.isSupported(this) && !CompanionPairing.isPaired(this)
 
     private fun startPairing() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        pairOffered = true
+        if (!CompanionPairing.isSupported(this)) return
         CompanionPairing.start(
             this,
             onDialog = { sender ->
@@ -278,7 +276,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    BleManager.state.collect { st -> refreshBleStatus(st) }
+                    BleManager.state.collect { st -> refreshBleStatus(st); refreshPairUi() }
                 }
                 launch {
                     BackgroundScan.active.collect { refreshBleStatus(BleManager.state.value) }
@@ -317,7 +315,6 @@ class MainActivity : AppCompatActivity() {
                 BleManager.State.DISCONNECTED ->
                     if (BackgroundScan.active.value) R.string.ble_auto_armed
                     else R.string.ble_disconnected
-                BleManager.State.SCANNING -> R.string.ble_scanning
                 BleManager.State.CONNECTING -> R.string.ble_connecting
                 BleManager.State.CONNECTED -> R.string.ble_connected
             }

@@ -51,7 +51,7 @@
     <string name="setup_autostart_body">Your phone closes background apps very thoroughly. With autostart, Drive Assistant may start by itself as soon as you switch on your display.\n\nTap the button below and switch on Drive Assistant in the list. If the switch already shows on: switch it off and on again.</string>
 
     <string name="setup_pair_title">Pair Drive Assistant</string>
-    <string name="setup_pair_body">Switch on your Drive Assistant now – it shows the wait screen.\n\nThen tap "Pair now" and confirm the dialog. From then on your phone starts the app by itself as soon as you switch on the display.</string>
+    <string name="setup_pair_body">On the display, open Settings and press B to enroll. Choose KeychainOS here and compare the six digits on both screens. Confirm only a match.</string>
     <string name="setup_pair_action">Pair now</string>
     <string name="setup_connect_body">Switch on your Drive Assistant now – it shows the wait screen – and tap the button. After that the app connects automatically.</string>
 
@@ -129,4 +129,7 @@
     <string name="perm_denied">Bluetooth permission denied</string>
     <string name="bt_off">Please switch on Bluetooth</string>
     <string name="test_sent">Test packet sent</string>
+    <string name="forget_phone">Forget display</string>
+    <string name="forget_instructions">Disconnect and remove the enrolled display? For a fresh pairing, forget it in Android Bluetooth settings and clear the phone in the display settings.</string>
+    <string name="secure_ble_unavailable">Secure display enrollment requires Android 10 or later and Companion Device Manager.</string>
 </resources>

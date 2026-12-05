@@ -1,365 +1,154 @@
 package com.mapsbledisplay
 
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothGatt
-import android.bluetooth.BluetoothGattCallback
-import android.bluetooth.BluetoothGattCharacteristic
-import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothProfile
-import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
-import android.bluetooth.le.ScanResult
-import android.bluetooth.le.ScanSettings
+import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.ParcelUuid
-import android.util.Log
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import java.io.IOException
+import java.util.Calendar
 import java.util.UUID
+import java.util.concurrent.Executors
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * BLE-Central: scannt nach dem Drive Assistant (ESP32), verbindet sich und
- * schreibt Navi-Updates in die Charakteristik. Gefunden wird das Geraet
- * ueber die Service-UUID, nicht ueber den Namen.
- *
- * Als Singleton (object) implementiert, damit Activity UND
- * NotificationListenerService dieselbe Verbindung teilen.
- */
-@SuppressLint("MissingPermission") // Berechtigungen werden in MainActivity geprueft
+/** Central for the StopWatch secure LE connection-oriented channel. */
+@SuppressLint("MissingPermission")
 object BleManager {
-
-    private const val TAG = "BleManager"
-
-    val SERVICE_UUID: UUID = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
-    val NAV_CHAR_UUID: UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
-    val ICON_CHAR_UUID: UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
-    val MEDIA_CHAR_UUID: UUID = UUID.fromString("6e400004-b5a3-f393-e0a9-e50e24dcca9e")
-    val CMD_CHAR_UUID: UUID = UUID.fromString("6e400005-b5a3-f393-e0a9-e50e24dcca9e")
-    private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
-    private const val DEVICE_NAME = "Drive Assistant"
-    private const val SCAN_TIMEOUT_MS = 15_000L
-
-    enum class State { DISCONNECTED, SCANNING, CONNECTING, CONNECTED }
-
-    private val _state = MutableStateFlow(State.DISCONNECTED)
-    val state: StateFlow<State> = _state.asStateFlow()
-
-    private val _lastSent = MutableStateFlow<String?>(null)
-    val lastSent: StateFlow<String?> = _lastSent.asStateFlow()
-
-    private lateinit var appContext: Context
-    private val adapter: BluetoothAdapter? by lazy {
-        (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
-    }
-
+    val SERVICE_UUID: UUID = UUID.fromString("87d6c1cb-2194-4b28-9199-6c9d73298a20")
+    private const val PSM = 0x81
+    enum class State { DISCONNECTED, CONNECTING, CONNECTED }
+    private val status = MutableStateFlow(State.DISCONNECTED)
+    val state = status.asStateFlow()
+    private val sent = MutableStateFlow<String?>(null)
+    val lastSent = sent.asStateFlow()
+    private lateinit var context: Context
     private val main = Handler(Looper.getMainLooper())
-    private var gatt: BluetoothGatt? = null
-    private var navChar: BluetoothGattCharacteristic? = null
-    private var iconChar: BluetoothGattCharacteristic? = null
-    private var mediaChar: BluetoothGattCharacteristic? = null
-    private var cmdChar: BluetoothGattCharacteristic? = null
-    private var scanning = false
+    private val writer = Executors.newSingleThreadExecutor()
+    private data class Update(val link: BluetoothSocket, val frame: ByteArray, val display: String?, val personal: Boolean)
+    private val pending = linkedMapOf<Byte, Update>()
+    private var draining = false
+    @Volatile private var socket: BluetoothSocket? = null
+    private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
 
-    // Schreib-Koaleszenz: nur den jeweils neuesten Wert senden
-    private var pendingPayload: String? = null
-    private var pendingIcon: ByteArray? = null
-    private var pendingMedia: String? = null
-    private var writeInFlight = false
+    fun init(ctx: Context) { context = ctx.applicationContext }
+    fun isBluetoothOn() = Permissions.hasBle(context) && adapter?.isEnabled == true
 
-    // Letzter Stand - wird nach einem (Re-)Connect nachgesendet, damit ein
-    // zwischenzeitlich neu gestarteter ESP32 nicht leer bleibt.
-    private var lastPayload: String? = null
-    private var lastIcon: ByteArray? = null
-    private var lastMedia: String? = null
-
-    fun init(context: Context) {
-        if (!this::appContext.isInitialized) appContext = context.applicationContext
-    }
-
-    fun isBluetoothOn(): Boolean = adapter?.isEnabled == true
-
-    // ---------------------------------------------------------------- Scan
     fun startScanAndConnect() {
-        if (_state.value == State.CONNECTED || scanning) return
-        val scanner = adapter?.bluetoothLeScanner ?: run {
-            Log.w(TAG, "Kein BluetoothLeScanner (Bluetooth aus?)")
-            return
-        }
-        val filter = ScanFilter.Builder()
-            .setServiceUuid(ParcelUuid(SERVICE_UUID))
-            .build()
-        val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-            .build()
+        CompanionPairing.pairedAddress(context)?.let { connectTo(it) }
+    }
 
-        scanning = true
-        _state.value = State.SCANNING
-        scanner.startScan(listOf(filter), settings, scanCallback)
-        Log.i(TAG, "Scan gestartet")
+    fun connectTo(address: String) = open(address, enrolling = false)
+    fun enroll(address: String) = open(address, enrolling = true)
 
+    private fun open(address: String, enrolling: Boolean) {
+        if (Build.VERSION.SDK_INT < 29 || !isBluetoothOn() || socket != null) return
+        if (!enrolling && !CompanionPairing.matches(context, address)) return
+        if (enrolling && CompanionPairing.pairedAddress(context) != null) return
+        val s = try {
+            val peer = adapter?.getRemoteDevice(address) ?: return
+            if (!enrolling && peer.bondState != BluetoothDevice.BOND_BONDED) return
+            peer.createL2capChannel(PSM)
+        } catch (_: Exception) { return }
+
+        socket = s
+        status.value = State.CONNECTING
         main.postDelayed({
-            if (scanning) {
-                stopScan()
-                if (_state.value == State.SCANNING) _state.value = State.DISCONNECTED
-                Log.i(TAG, "Scan-Timeout, nichts gefunden")
+            if (socket === s && status.value == State.CONNECTING) disconnect()
+        }, 60000)
+        Thread({
+            try {
+                s.connect()
+                main.post {
+                    if (socket !== s) return@post
+                    if (!Permissions.hasBle(context) || s.remoteDevice.bondState != BluetoothDevice.BOND_BONDED ||
+                        (enrolling && !CompanionPairing.remember(context, address)) ||
+                        !CompanionPairing.matches(context, address)) {
+                        disconnect()
+                        return@post
+                    }
+                    status.value = State.CONNECTED
+                    if (enrolling) BackgroundScan.start(context)
+                    CompanionPairing.ensureObserving(context)
+                    DeviceService.start(context)
+                    val now = Calendar.getInstance()
+                    val sec = now.get(Calendar.HOUR_OF_DAY) * 3600 + now.get(Calendar.MINUTE) * 60 + now.get(Calendar.SECOND)
+                    write(byteArrayOf(84, (sec shr 16).toByte(), (sec shr 8).toByte(), sec.toByte()))
+                    MapsNotificationListenerService.refreshActive()
+                }
+                while (true) {
+                    val command = s.inputStream.read()
+                    if (command < 0) break
+                    if (command == 80 || command == 78 || command == 86) main.post {
+                        if (usable(s) && MapsNotificationListenerService.connected.value)
+                            MediaWatcher.handleCommand(command.toByte())
+                    }
+                }
+            } catch (_: IOException) {
+                // A failed security negotiation or radio drop closes this session.
+            } catch (_: SecurityException) {
+                // Permission was withdrawn.
+            } finally {
+                main.post { if (socket === s) disconnect() }
             }
-        }, SCAN_TIMEOUT_MS)
+        }, "keychain-link").start()
     }
 
-    private fun stopScan() {
-        if (!scanning) return
-        scanning = false
-        try {
-            adapter?.bluetoothLeScanner?.stopScan(scanCallback)
-        } catch (e: Exception) {
-            Log.w(TAG, "stopScan: ${e.javaClass.simpleName}")
-        }
-    }
-
-    private val scanCallback = object : ScanCallback() {
-        override fun onScanResult(callbackType: Int, result: ScanResult) {
-            // Der Stack liefert oft mehrere Treffer kurz hintereinander, bevor
-            // stopScan greift - nur den ersten nehmen, sonst zwei GATT-Verbindungen
-            if (!scanning) return
-            Log.i(TAG, "Geraet mit passender Service-UUID gefunden")
-            stopScan()
-            connect(result.device)
-        }
-
-        override fun onScanFailed(errorCode: Int) {
-            Log.e(TAG, "Scan fehlgeschlagen: $errorCode")
-            scanning = false
-            _state.value = State.DISCONNECTED
-        }
-    }
-
-    // ------------------------------------------------------------- Connect
-    /**
-     * Direkt zu einer bekannten Adresse verbinden (vom Hintergrund-Scan
-     * gemeldet) - ohne eigenen Scan, funktioniert daher auch im Hintergrund.
-     */
-    fun connectTo(address: String) {
-        if (_state.value != State.DISCONNECTED) return
-        val device = try {
-            adapter?.getRemoteDevice(address)
-        } catch (e: IllegalArgumentException) {
-            Log.w(TAG, "Ungueltige Adresse"); null
-        } ?: return
-        stopScan()
-        Log.i(TAG, "Direktverbindung gestartet")
-        connect(device)
-    }
-
-    private fun connect(device: BluetoothDevice) {
-        if (gatt != null || _state.value == State.CONNECTING || _state.value == State.CONNECTED) {
-            Log.i(TAG, "Verbindung laeuft bereits - zweiter Versuch ignoriert")
-            return
-        }
-        _state.value = State.CONNECTING
-        gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
-        } else {
-            device.connectGatt(appContext, false, gattCallback)
-        }
+    private fun usable(s: BluetoothSocket): Boolean {
+        return socket === s && status.value == State.CONNECTED && Permissions.hasBle(context) &&
+            s.remoteDevice.bondState == BluetoothDevice.BOND_BONDED &&
+            CompanionPairing.matches(context, s.remoteDevice.address)
     }
 
     fun disconnect() {
-        stopScan()
-        navChar = null
-        iconChar = null
-        mediaChar = null
-        cmdChar = null
-        writeInFlight = false
-        pendingPayload = null
-        pendingIcon = null
-        pendingMedia = null
-        gatt?.let {
-            it.disconnect()
-            it.close()
-        }
-        gatt = null
-        _state.value = State.DISCONNECTED
+        val old = socket
+        socket = null
+        synchronized(pending) { pending.clear() }
+        status.value = State.DISCONNECTED
+        sent.value = null
+        MapsNotificationListenerService.clearSession()
+        try { old?.close() } catch (_: IOException) { }
     }
 
-    private val gattCallback = object : BluetoothGattCallback() {
-        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            when (newState) {
-                BluetoothProfile.STATE_CONNECTED -> {
-                    Log.i(TAG, "Verbunden, frage MTU an")
-                    g.requestMtu(256)
+    // At most one waiting update per kind. Only the live socket owns these values.
+    private fun write(frame: ByteArray, displayed: String? = null, personal: Boolean = false) {
+        val link = socket ?: return
+        synchronized(pending) {
+            pending[frame[0]] = Update(link, frame, displayed, personal)
+            if (draining) return
+            draining = true
+        }
+        writer.execute {
+            while (true) {
+                val next = synchronized(pending) {
+                    val first = pending.keys.firstOrNull()
+                    if (first == null) draining = false
+                    first?.let { pending.remove(it) }
+                } ?: break
+                val s = next.link
+                try {
+                    if (!usable(s) || (next.personal && !MapsNotificationListenerService.connected.value)) continue
+                    // Preserve one update per L2CAP SDU even if an implementation negotiates a small MTU.
+                    if (next.frame.size > s.maxTransmitPacketSize) continue
+                    s.outputStream.write(next.frame)
+                    if (next.display != null) main.post {
+                        if (socket === s && (!next.personal || MapsNotificationListenerService.connected.value))
+                            sent.value = next.display.takeUnless { it == "end||" }
+                    }
+                } catch (_: Exception) {
+                    main.post { if (socket === s) disconnect() }
                 }
-                BluetoothProfile.STATE_DISCONNECTED -> {
-                    Log.w(TAG, "Getrennt (status=$status)")
-                    navChar = null
-                    iconChar = null
-                    mediaChar = null
-                    cmdChar = null
-                    writeInFlight = false
-                    g.close()
-                    if (gatt === g) gatt = null
-                    _state.value = State.DISCONNECTED
-                }
-            }
-        }
-
-        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
-            Log.i(TAG, "MTU = $mtu, starte Service-Discovery")
-            g.discoverServices()
-        }
-
-        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            val service = g.getService(SERVICE_UUID)
-            val ch = service?.getCharacteristic(NAV_CHAR_UUID)
-            if (ch == null) {
-                Log.e(TAG, "Navi-Charakteristik nicht gefunden")
-                disconnect()
-                return
-            }
-            navChar = ch
-            // optional (aeltere Firmware hat sie nicht)
-            iconChar = service.getCharacteristic(ICON_CHAR_UUID)
-            if (iconChar == null) Log.w(TAG, "Icon-Charakteristik nicht vorhanden (alte Firmware?)")
-            mediaChar = service.getCharacteristic(MEDIA_CHAR_UUID)
-            cmdChar = service.getCharacteristic(CMD_CHAR_UUID)
-            if (mediaChar == null) Log.w(TAG, "Media-Charakteristik nicht vorhanden (alte Firmware?)")
-            _state.value = State.CONNECTED
-            Log.i(TAG, "Bereit zum Senden")
-            // Verbindung steht -> Vordergrund-Dienst haelt den Prozess, solange
-            // sie besteht (No-Op, wenn er uns gerade selbst gestartet hat).
-            DeviceService.start(appContext)
-            // letzten Stand nachsenden (ESP32 koennte neu gestartet sein)
-            if (pendingPayload == null) pendingPayload = lastPayload
-            if (pendingIcon == null) pendingIcon = lastIcon
-            if (pendingMedia == null) pendingMedia = lastMedia
-            // Tasten-Notifications abonnieren; flush() folgt nach dem
-            // Descriptor-Write (onDescriptorWrite) bzw. sofort, wenn es
-            // keine Kommando-Charakteristik gibt.
-            if (!subscribeCmd(g)) flush()
-        }
-
-        @Suppress("DEPRECATION")
-        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
-            writeInFlight = false
-            if (pendingPayload != null || pendingIcon != null || pendingMedia != null) flush()
-        }
-
-        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
-            writeInFlight = false
-            Log.i(TAG, "Kommando-Notifications abonniert (status=$status)")
-            flush()
-        }
-
-        // Tasten-Kommando vom ESP32 (1 Byte: 'P' / 'N' / 'V')
-        override fun onCharacteristicChanged(
-            g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray
-        ) {
-            if (c.uuid == CMD_CHAR_UUID && value.isNotEmpty()) {
-                main.post { MediaWatcher.handleCommand(value[0]) }
-            }
-        }
-
-        @Deprecated("Deprecated in Java")
-        @Suppress("DEPRECATION")
-        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
-            val v = c.value ?: return
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
-                c.uuid == CMD_CHAR_UUID && v.isNotEmpty()
-            ) {
-                main.post { MediaWatcher.handleCommand(v[0]) }
             }
         }
     }
 
-    /** Abonniert die Kommando-Charakteristik; true = Descriptor-Write laeuft. */
-    @Suppress("DEPRECATION")
-    private fun subscribeCmd(g: BluetoothGatt): Boolean {
-        val ch = cmdChar ?: return false
-        g.setCharacteristicNotification(ch, true)
-        val d = ch.getDescriptor(CCCD_UUID) ?: return false
-        writeInFlight = true
-        val ok: Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
-                BluetoothGatt.GATT_SUCCESS
-        } else {
-            d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-            g.writeDescriptor(d)
-        }
-        if (!ok) writeInFlight = false
-        return ok
+    fun send(nav: NavData) = sendRaw(nav.toPayload(), personal = true)
+    fun sendRaw(payload: String, personal: Boolean = false) {
+        write(byteArrayOf(78) + payload.take(192).toByteArray(Charsets.US_ASCII), payload, personal)
     }
-
-    // ---------------------------------------------------------------- Senden
-    /** Sendet eine Navi-Anweisung (koalesziert: nur der neueste Wert zaehlt). */
-    fun send(nav: NavData) = sendRaw(nav.toPayload())
-
-    fun sendRaw(payload: String) {
-        pendingPayload = payload
-        lastPayload = payload
-        if (_state.value == State.CONNECTED) flush()
-    }
-
-    /** Sendet die Manoever-Icon-Bitmap (Format siehe PROTOCOL.md). */
-    fun sendIcon(data: ByteArray) {
-        pendingIcon = data
-        lastIcon = data
-        if (_state.value == State.CONNECTED) flush()
-    }
-
-    /** Sendet den Media-Status ("state|title|artist", siehe PROTOCOL.md). */
-    fun sendMedia(payload: String) {
-        pendingMedia = payload
-        lastMedia = payload
-        if (_state.value == State.CONNECTED) flush()
-    }
-
-    /** Schreibt ausstehende Werte: erst Navi-Text, dann Icon, dann Media. */
-    private fun flush() {
-        if (writeInFlight) return
-        val g = gatt ?: return
-
-        pendingPayload?.let { payload ->
-            val ch = navChar ?: return
-            pendingPayload = null
-            if (writeChar(g, ch, payload.toByteArray(Charsets.UTF_8))) {
-                _lastSent.value = payload
-            }
-            return
-        }
-        pendingIcon?.let { data ->
-            val ch = iconChar ?: run { pendingIcon = null; return }
-            pendingIcon = null
-            if (writeChar(g, ch, data)) return
-        }
-        pendingMedia?.let { payload ->
-            val ch = mediaChar ?: run { pendingMedia = null; return }
-            pendingMedia = null
-            writeChar(g, ch, payload.toByteArray(Charsets.UTF_8))
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun writeChar(g: BluetoothGatt, ch: BluetoothGattCharacteristic, bytes: ByteArray): Boolean {
-        writeInFlight = true
-        val ok: Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            g.writeCharacteristic(
-                ch, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-            ) == BluetoothGatt.GATT_SUCCESS
-        } else {
-            ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-            ch.value = bytes
-            g.writeCharacteristic(ch)
-        }
-        if (!ok) {
-            writeInFlight = false
-            Log.w(TAG, "writeCharacteristic abgelehnt")
-        }
-        return ok
-    }
+    fun sendMedia(payload: String) =
+        write(byteArrayOf(77) + payload.take(192).toByteArray(Charsets.US_ASCII), personal = true)
 }

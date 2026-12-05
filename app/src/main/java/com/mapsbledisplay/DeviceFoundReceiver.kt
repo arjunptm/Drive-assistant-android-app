@@ -22,7 +22,7 @@ class DeviceFoundReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ACTION_FOUND) return
+        if (intent.action != ACTION_FOUND || !Permissions.hasBle(context) || BackgroundScan.isPaused(context)) return
 
         val error = intent.getIntExtra(BluetoothLeScanner.EXTRA_ERROR_CODE, 0)
         if (error != 0) {
@@ -44,7 +44,7 @@ class DeviceFoundReceiver : BroadcastReceiver() {
                 intent.getParcelableArrayListExtra(BluetoothLeScanner.EXTRA_LIST_SCAN_RESULT)
                     ?: emptyList()
 
-        val address = results.firstOrNull()?.device?.address ?: return
+        val address = results.map { it.device.address }.firstOrNull { CompanionPairing.matches(context, it) } ?: return
         Log.i(TAG, "Drive Assistant gesehen -> verbinde")
         DeviceService.start(context, address)
     }

@@ -20,7 +20,7 @@ data class NavData(
      * ESP32 nur ASCII kann (Maps nutzt z.B. U+202F zwischen Zahl und "m").
      */
     fun toPayload(): String =
-        "$maneuver|${distance.toDisplayAscii()}|${street.toDisplayAscii()}"
+        "$maneuver|${distance.toDisplayAscii()}|${street.toDisplayAscii().replace('|', '/')}"
 
     fun isEmpty(): Boolean =
         maneuver.isBlank() && distance.isBlank() && street.isBlank()

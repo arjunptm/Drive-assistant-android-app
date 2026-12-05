@@ -69,6 +69,7 @@ class DeviceService : Service() {
                 Log.i(TAG, "Kopplung laeuft - Start uebersprungen")
                 return
             }
+            if (address != null && (BackgroundScan.isPaused(context) || !CompanionPairing.matches(context, address))) return
             val intent = Intent(context, DeviceService::class.java)
             if (address != null) intent.putExtra(EXTRA_ADDRESS, address)
             try {
@@ -135,7 +136,7 @@ class DeviceService : Service() {
         }
         val address = intent?.getStringExtra(EXTRA_ADDRESS)
         val st = BleManager.state.value
-        if (address != null && st == BleManager.State.DISCONNECTED) {
+        if (address != null && !BackgroundScan.isPaused(this) && st == BleManager.State.DISCONNECTED) {
             BleManager.connectTo(address)
         } else if (address != null) {
             Log.i(TAG, "Geraet gesehen, aber Zustand $st - ignoriert")
@@ -167,7 +168,7 @@ class DeviceService : Service() {
                 handler.removeCallbacks(graceStop)
                 handler.postDelayed(graceStop, GRACE_MS)
             }
-            BleManager.State.SCANNING, BleManager.State.CONNECTING -> {
+            BleManager.State.CONNECTING -> {
                 handler.removeCallbacks(graceStop)
                 updateNotification(R.string.notif_connecting)
             }
