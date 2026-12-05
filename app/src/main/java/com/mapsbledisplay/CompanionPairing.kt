@@ -1,145 +1,108 @@
 package com.mapsbledisplay
 
+import android.annotation.SuppressLint
 import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
 import android.companion.AssociationInfo
 import android.companion.AssociationRequest
 import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
 import android.content.Context
+import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelUuid
-import android.util.Log
-import androidx.annotation.RequiresApi
 
-/**
- * Einmalige Kopplung ueber den Companion Device Manager (ab Android 12).
- *
- * Warum: Den eigenen Hintergrund-Scan ([BackgroundScan]) haelt z. B. HyperOS
- * schon ~40 s nach dem Verlassen der App an ("Suspended") - das Einschalten
- * des Geraets weckt die App dann nicht mehr. Nach der Kopplung sucht ANDROID
- * SELBST nach dem Drive Assistant und startet die App ueber den
- * [DevicePresenceService], sobald er auftaucht. Gekoppelte Apps bekommen
- * ausserdem Hintergrund-Ausnahmen (Akku, Vordergrund-Dienst-Start).
- *
- * Wichtig: Die Firmware advertised nur, solange sie NICHT verbunden ist. Vor
- * dem Koppeln muss eine bestehende Verbindung daher getrennt werden.
- */
+@SuppressLint("MissingPermission")
 object CompanionPairing {
-
-    private const val TAG = "CompanionPairing"
-
-    /**
-     * true, solange der System-Kopplungsdialog laeuft. Auto-Verbinden ist dann
-     * gesperrt - eine Verbindung wuerde das Advertising stoppen und der Dialog
-     * faende das Geraet nicht.
-     */
-    @Volatile
     var inProgress = false
         private set
 
-    fun isSupported(context: Context): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            context.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP)
+    private fun prefs(c: Context) = c.getSharedPreferences("enrolled_peer", Context.MODE_PRIVATE)
+    private fun manager(c: Context) = c.getSystemService(CompanionDeviceManager::class.java)
+    fun isSupported(c: Context) = Build.VERSION.SDK_INT >= 29 &&
+        c.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP)
+    fun pairedAddress(c: Context): String? = prefs(c).getString("address", null)
+    fun isPaired(c: Context) = pairedAddress(c) != null
+    fun matches(c: Context, address: String) = pairedAddress(c)?.equals(address, true) == true
 
-    private fun cdm(context: Context): CompanionDeviceManager? =
-        context.getSystemService(CompanionDeviceManager::class.java)
+    // Called only after the user-selected secure socket has connected and Android reports a bond.
+    fun remember(c: Context, address: String) = prefs(c).edit().putString("address", address).commit()
 
-    /** MAC-Adresse des gekoppelten Drive Assistant (Grossbuchstaben) oder null. */
-    fun pairedAddress(context: Context): String? {
-        if (!isSupported(context)) return null
-        val mgr = cdm(context) ?: return null
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                mgr.myAssociations.firstNotNullOfOrNull { it.deviceMacAddress?.toString() }
-            } else {
-                @Suppress("DEPRECATION")
-                mgr.associations.firstOrNull()
-            }?.uppercase()
-        } catch (e: Exception) {
-            Log.w(TAG, "Kopplungen nicht lesbar: ${e.javaClass.simpleName}")
-            null
-        }
+    @Suppress("DEPRECATION")
+    fun ensureObserving(c: Context) {
+        if (Build.VERSION.SDK_INT < 31) return
+        val address = pairedAddress(c) ?: return
+        try { manager(c)?.startObservingDevicePresence(address) } catch (_: RuntimeException) { }
     }
 
-    fun isPaired(context: Context): Boolean = pairedAddress(context) != null
-
-    /**
-     * Beim System anmelden, dass es auf das gekoppelte Geraet achten soll.
-     * Mehrfachaufruf ist unschaedlich (App-Start, Boot, Listener-Verbindung).
-     */
-    fun ensureObserving(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        val address = pairedAddress(context) ?: return
+    @Suppress("DEPRECATION")
+    fun removeAssociation(c: Context, address: String) {
+        val mgr = manager(c) ?: return
         try {
-            @Suppress("DEPRECATION")
-            cdm(context)?.startObservingDevicePresence(address)
-            Log.i(TAG, "System beobachtet Drive Assistant")
-        } catch (e: Exception) {
-            Log.w(TAG, "startObservingDevicePresence: ${e.javaClass.simpleName}")
-        }
+            if (Build.VERSION.SDK_INT >= 33) {
+                mgr.myAssociations.filter { it.deviceMacAddress?.toString()?.equals(address, true) == true }
+                    .forEach { mgr.disassociate(it.id) }
+            } else mgr.disassociate(address)
+        } catch (_: RuntimeException) { }
     }
 
-    /**
-     * Startet die Kopplung. [onDialog] bekommt den System-Dialog (IntentSender)
-     * und muss ihn per ActivityResult-Launcher anzeigen; danach [finish] aufrufen.
-     */
-    @RequiresApi(Build.VERSION_CODES.S)
+    @Suppress("DEPRECATION")
+    private fun clearUntrustedAssociations(mgr: CompanionDeviceManager) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                mgr.myAssociations.forEach { mgr.disassociate(it.id) }
+            } else mgr.associations.forEach { mgr.disassociate(it) }
+        } catch (_: RuntimeException) { }
+    }
+
+    fun forget(c: Context): Boolean {
+        val old = pairedAddress(c)
+        DeviceService.stop(c)
+        val removed = prefs(c).edit().clear().commit()
+        if (old != null) removeAssociation(c, old)
+        return removed
+    }
+
+    @Suppress("DEPRECATION")
     fun start(context: Context, onDialog: (IntentSender) -> Unit, onFailed: (String) -> Unit) {
-        val mgr = cdm(context) ?: return onFailed("CompanionDeviceManager fehlt")
+        if (!isSupported(context) || isPaired(context) || inProgress) return
+        val mgr = manager(context) ?: return
+        val filter = BluetoothLeDeviceFilter.Builder().setScanFilter(
+            ScanFilter.Builder().setServiceUuid(ParcelUuid(BleManager.SERVICE_UUID)).build()
+        ).build()
+        val request = AssociationRequest.Builder().addDeviceFilter(filter).build()
+        BleManager.disconnect()
+        clearUntrustedAssociations(mgr)
         inProgress = true
-        // Advertising freigeben: verbunden ist das Geraet fuer den Dialog unsichtbar
-        if (BleManager.state.value != BleManager.State.DISCONNECTED) BleManager.disconnect()
-
-        val filter = BluetoothLeDeviceFilter.Builder()
-            .setScanFilter(
-                ScanFilter.Builder().setServiceUuid(ParcelUuid(BleManager.SERVICE_UUID)).build()
-            )
-            .build()
-        val request = AssociationRequest.Builder()
-            .addDeviceFilter(filter)
-            .setSingleDevice(true)
-            .build()
-
-        val callback = object : CompanionDeviceManager.Callback() {
-            // Android 12: Dialog kommt hier an
-            @Deprecated("Deprecated in Java")
-            override fun onDeviceFound(intentSender: IntentSender) {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) onDialog(intentSender)
-            }
-
-            // Android 13+
-            override fun onAssociationPending(intentSender: IntentSender) = onDialog(intentSender)
-
-            override fun onAssociationCreated(associationInfo: AssociationInfo) {
-                Log.i(TAG, "Geraet gekoppelt")
-            }
-
-            override fun onFailure(error: CharSequence?) {
-                Log.w(TAG, "Kopplung fehlgeschlagen")
-                inProgress = false
-                onFailed(error?.toString() ?: "")
-            }
-        }
-
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                mgr.associate(request, context.mainExecutor, callback)
-            } else {
-                @Suppress("DEPRECATION")
-                mgr.associate(request, callback, null)
-            }
-            Log.i(TAG, "Kopplung gestartet")
-        } catch (e: Exception) {
+            mgr.associate(request, object : CompanionDeviceManager.Callback() {
+                override fun onDeviceFound(chooserLauncher: IntentSender) = onDialog(chooserLauncher)
+                override fun onAssociationPending(intentSender: IntentSender) = onDialog(intentSender)
+                override fun onFailure(error: CharSequence?) {
+                    inProgress = false
+                    onFailed("Association failed")
+                }
+            }, null)
+        } catch (_: RuntimeException) {
             inProgress = false
-            onFailed(e.message ?: "")
+            onFailed("Association unavailable")
         }
     }
 
-    /** Dialog beendet (bestaetigt oder abgebrochen): Sperre aufheben, beobachten. */
-    fun finish(context: Context) {
+    @Suppress("DEPRECATION")
+    fun finish(context: Context, result: Intent? = null) {
+        val selectedByUser = inProgress
         inProgress = false
-        ensureObserving(context)
+        if (!selectedByUser || result == null || isPaired(context)) return
+        val address = if (Build.VERSION.SDK_INT >= 33)
+            result.getParcelableExtra(CompanionDeviceManager.EXTRA_ASSOCIATION, AssociationInfo::class.java)
+                ?.deviceMacAddress?.toString()
+        else result.getParcelableExtra<ScanResult>(CompanionDeviceManager.EXTRA_DEVICE)?.device?.address
+        if (address != null) {
+            if (Permissions.hasBle(context)) BleManager.enroll(address)
+            else removeAssociation(context, address)
+        }
     }
 }

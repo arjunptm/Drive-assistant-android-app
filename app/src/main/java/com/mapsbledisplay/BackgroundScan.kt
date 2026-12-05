@@ -100,7 +100,10 @@ object BackgroundScan {
         val pi = pendingIntent(ctx)
         try { scanner.stopScan(pi) } catch (_: Exception) { }
 
+        _active.value = false
+        val address = CompanionPairing.pairedAddress(ctx) ?: return
         val filter = ScanFilter.Builder()
+            .setDeviceAddress(address)
             .setServiceUuid(ParcelUuid(BleManager.SERVICE_UUID))
             .build()
         // FIRST_MATCH = genau ein Broadcast, wenn das Geraet auftaucht

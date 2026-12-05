@@ -7,3 +7,5 @@ Keep personal setup, paths, machine details, accessory identities, raw logs and 
 Use a focused branch and PR. Keep source changes independent across firmware projects. Preserve existing user changes. Merge only with explicit approval.
 
 On the audit branch, verify the Gradle 8.7 wrapper JAR against its published checksum and use the pinned distribution checksum. With JDK 17 and Android SDK 34, run the wrapper tasks :app:testDebugUnitTest, :app:assembleDebug and :app:assembleRelease. Inspect both merged manifests and the releaseRuntimeClasspath graph. Use synthetic parser examples. Keep notification, media and peer identifiers out of diagnostics. The central Android audit tracks BLE trust and installation approval.
+
+The secure companion candidate uses the Android platform's secure LE L2CAP socket and Android 10+ for enrollment. Match it with the Keychain OS target. The central audit documents acceptance before install or notification access. Continue exercising the conservative notification classifier with synthetic fixtures.

@@ -30,6 +30,19 @@ object MediaWatcher {
     private var controllers: List<MediaController> = emptyList()
     private var lastSent: String? = null
 
+    private val sessionChanges = MediaSessionManager.OnActiveSessionsChangedListener { rebind() }
+
+    fun stop() {
+        try {
+            sessionManager?.removeOnActiveSessionsChangedListener(sessionChanges)
+        } catch (_: SecurityException) { }
+        controllers.forEach { it.unregisterCallback(controllerCallback) }
+        controllers = emptyList()
+        sessionManager = null
+        listenerComponent = null
+        lastSent = null
+    }
+
     private val controllerCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = push()
         override fun onPlaybackStateChanged(state: PlaybackState?) = push()
@@ -47,7 +60,7 @@ object MediaWatcher {
             )
             try {
                 sessionManager?.addOnActiveSessionsChangedListener(
-                    { _ -> rebind() }, listenerComponent
+                    sessionChanges, listenerComponent
                 )
             } catch (e: SecurityException) {
                 Log.w(TAG, "Kein Zugriff auf Media-Sessions: ${e.javaClass.simpleName}")
@@ -80,6 +93,7 @@ object MediaWatcher {
 
     /** Aktuellen Stand (dedupliziert) an den ESP32 schicken. */
     private fun push() {
+        if (!MapsNotificationListenerService.connected.value || BleManager.state.value != BleManager.State.CONNECTED) return
         val c = pick()
         val payload = if (c == null) {
             "none||"
@@ -93,8 +107,8 @@ object MediaWatcher {
             val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
             val st = if (playing) "play" else "pause"
             // '|' ist Feldtrenner im Protokoll -> aus den Texten heraushalten
-            "$st|${title.toDisplayAscii().replace('|', '/')}" +
-                "|${artist.toDisplayAscii().replace('|', '/')}"
+            "$st|${title.toDisplayAscii().take(85).replace('|', '/')}" +
+                "|${artist.toDisplayAscii().take(85).replace('|', '/')}"
         }
         if (payload != lastSent) {
             lastSent = payload
@@ -104,6 +118,7 @@ object MediaWatcher {
 
     /** Tasten-Kommando vom Display ausfuehren ('P' Play/Pause, 'N', 'V'). */
     fun handleCommand(cmd: Byte) {
+        if (!MapsNotificationListenerService.connected.value || BleManager.state.value != BleManager.State.CONNECTED) return
         val c = pick()
         if (c == null) {
             Log.w(TAG, "Kommando '${cmd.toInt().toChar()}' - keine Media-Session")

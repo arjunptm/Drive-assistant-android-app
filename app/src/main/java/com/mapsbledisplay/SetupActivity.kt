@@ -58,8 +58,8 @@ class SetupActivity : AppCompatActivity() {
 
     private val pairLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
-    ) {
-        CompanionPairing.finish(this)
+    ) { result ->
+        CompanionPairing.finish(this, result.data.takeIf { result.resultCode == android.app.Activity.RESULT_OK })
         render()
     }
 
@@ -212,7 +212,6 @@ class SetupActivity : AppCompatActivity() {
                 b.btnAction.isVisible = connected
                 action(R.string.btn_test) {
                     BleManager.sendRaw("turn-right|200 m|Teststrasse")
-                    BleManager.sendIcon(byteArrayOf('I'.code.toByte(), 0, 0))
                     Toast.makeText(this, R.string.test_sent, Toast.LENGTH_SHORT).show()
                 }
                 b.btnNext.setText(R.string.setup_finish)
@@ -222,13 +221,7 @@ class SetupActivity : AppCompatActivity() {
 
     private fun renderPair() {
         if (!CompanionPairing.isSupported(this)) {
-            // Android 11 und aelter: keine Kopplung, einfach einmal verbinden
-            val connected = BleManager.state.value == BleManager.State.CONNECTED
-            show(R.string.setup_pair_title, R.string.setup_connect_body, connected)
-            action(R.string.btn_connect) {
-                if (BleManager.isBluetoothOn()) BleManager.startScanAndConnect()
-                else Toast.makeText(this, R.string.bt_off, Toast.LENGTH_SHORT).show()
-            }
+            show(R.string.setup_pair_title, R.string.secure_ble_unavailable, false)
             return
         }
         show(R.string.setup_pair_title, R.string.setup_pair_body, CompanionPairing.isPaired(this))
@@ -261,7 +254,7 @@ class SetupActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- Aktionen
     @SuppressLint("MissingPermission") // nur mit erteilter Bluetooth-Berechtigung erreichbar
     private fun startPairing() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (!CompanionPairing.isSupported(this)) return
         if (!Permissions.hasBle(this)) {
             permissionLauncher.launch(Permissions.requestable())
             return
