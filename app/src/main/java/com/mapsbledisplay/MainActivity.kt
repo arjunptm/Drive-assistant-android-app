@@ -121,7 +121,9 @@ class MainActivity : AppCompatActivity() {
                             .setMessage(R.string.forget_instructions)
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(R.string.forget_phone) { _, _ ->
-                                CompanionPairing.forget(this@MainActivity)
+                                if (!CompanionPairing.forget(this@MainActivity)) {
+                                    toast(getString(R.string.forget_failed))
+                                }
                                 refreshPairUi()
                             }.show()
                     }

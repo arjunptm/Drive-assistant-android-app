@@ -38,13 +38,31 @@ object CompanionPairing {
     }
 
     @Suppress("DEPRECATION")
-    fun forget(c: Context) {
+    fun removeAssociation(c: Context, address: String) {
+        val mgr = manager(c) ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                mgr.myAssociations.filter { it.deviceMacAddress?.toString()?.equals(address, true) == true }
+                    .forEach { mgr.disassociate(it.id) }
+            } else mgr.disassociate(address)
+        } catch (_: RuntimeException) { }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun clearUntrustedAssociations(mgr: CompanionDeviceManager) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                mgr.myAssociations.forEach { mgr.disassociate(it.id) }
+            } else mgr.associations.forEach { mgr.disassociate(it) }
+        } catch (_: RuntimeException) { }
+    }
+
+    fun forget(c: Context): Boolean {
         val old = pairedAddress(c)
         DeviceService.stop(c)
-        prefs(c).edit().clear().commit()
-        if (old != null) try {
-            manager(c)?.disassociate(old)
-        } catch (_: RuntimeException) { }
+        val removed = prefs(c).edit().clear().commit()
+        if (old != null) removeAssociation(c, old)
+        return removed
     }
 
     @Suppress("DEPRECATION")
@@ -56,6 +74,7 @@ object CompanionPairing {
         ).build()
         val request = AssociationRequest.Builder().addDeviceFilter(filter).build()
         BleManager.disconnect()
+        clearUntrustedAssociations(mgr)
         inProgress = true
         try {
             mgr.associate(request, object : CompanionDeviceManager.Callback() {
@@ -76,11 +95,14 @@ object CompanionPairing {
     fun finish(context: Context, result: Intent? = null) {
         val selectedByUser = inProgress
         inProgress = false
-        if (!selectedByUser || result == null || !Permissions.hasBle(context) || isPaired(context)) return
+        if (!selectedByUser || result == null || isPaired(context)) return
         val address = if (Build.VERSION.SDK_INT >= 33)
             result.getParcelableExtra(CompanionDeviceManager.EXTRA_ASSOCIATION, AssociationInfo::class.java)
                 ?.deviceMacAddress?.toString()
         else result.getParcelableExtra<ScanResult>(CompanionDeviceManager.EXTRA_DEVICE)?.device?.address
-        address?.let { BleManager.enroll(it) }
+        if (address != null) {
+            if (Permissions.hasBle(context)) BleManager.enroll(address)
+            else removeAssociation(context, address)
+        }
     }
 }

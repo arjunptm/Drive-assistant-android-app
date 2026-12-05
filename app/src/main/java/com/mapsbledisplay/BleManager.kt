@@ -31,6 +31,7 @@ object BleManager {
     private data class Update(val link: BluetoothSocket, val frame: ByteArray, val display: String?, val personal: Boolean)
     private val pending = linkedMapOf<Byte, Update>()
     private var draining = false
+    private var pendingEnrollment: String? = null
     @Volatile private var socket: BluetoothSocket? = null
     private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
 
@@ -42,7 +43,10 @@ object BleManager {
     }
 
     fun connectTo(address: String) = open(address, enrolling = false)
-    fun enroll(address: String) = open(address, enrolling = true)
+    fun enroll(address: String) {
+        open(address, enrolling = true)
+        if (pendingEnrollment != address) CompanionPairing.removeAssociation(context, address)
+    }
 
     private fun open(address: String, enrolling: Boolean) {
         if (Build.VERSION.SDK_INT < 29 || !isBluetoothOn() || socket != null) return
@@ -55,6 +59,7 @@ object BleManager {
         } catch (_: Exception) { return }
 
         socket = s
+        if (enrolling) pendingEnrollment = address
         status.value = State.CONNECTING
         main.postDelayed({
             if (socket === s && status.value == State.CONNECTING) disconnect()
@@ -70,6 +75,7 @@ object BleManager {
                         disconnect()
                         return@post
                     }
+                    pendingEnrollment = null
                     status.value = State.CONNECTED
                     if (enrolling) BackgroundScan.start(context)
                     CompanionPairing.ensureObserving(context)
@@ -79,12 +85,18 @@ object BleManager {
                     write(byteArrayOf(84, (sec shr 16).toByte(), (sec shr 8).toByte(), sec.toByte()))
                     MapsNotificationListenerService.refreshActive()
                 }
+                val input = s.inputStream
+                val command = ByteArray(2)
                 while (true) {
-                    val command = s.inputStream.read()
-                    if (command < 0) break
-                    if (command == 80 || command == 78 || command == 86) main.post {
-                        if (usable(s) && MapsNotificationListenerService.connected.value)
-                            MediaWatcher.handleCommand(command.toByte())
+                    // Android reads one CoC SDU at a time. Two bytes are enough
+                    // to reject any SDU larger than the one-byte command.
+                    if (input.read(command) != 1) break
+                    val value = command[0]
+                    if (value == 'P'.code.toByte() || value == 'N'.code.toByte() || value == 'V'.code.toByte()) {
+                        main.post {
+                            if (usable(s) && MapsNotificationListenerService.connected.value)
+                                MediaWatcher.handleCommand(value)
+                        }
                     }
                 }
             } catch (_: IOException) {
@@ -106,6 +118,8 @@ object BleManager {
     fun disconnect() {
         val old = socket
         socket = null
+        pendingEnrollment?.let { CompanionPairing.removeAssociation(context, it) }
+        pendingEnrollment = null
         synchronized(pending) { pending.clear() }
         status.value = State.DISCONNECTED
         sent.value = null

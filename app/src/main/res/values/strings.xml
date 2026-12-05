@@ -132,4 +132,5 @@
     <string name="forget_phone">Forget display</string>
     <string name="forget_instructions">Disconnect and remove the enrolled display? For a fresh pairing, forget it in Android Bluetooth settings and clear the phone in the display settings.</string>
     <string name="secure_ble_unavailable">Secure display enrollment requires Android 10 or later and Companion Device Manager.</string>
+    <string name="forget_failed">Could not save the change. Try forgetting the display again.</string>
 </resources>
