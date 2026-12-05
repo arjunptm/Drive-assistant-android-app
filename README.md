@@ -1,5 +1,7 @@
 # Drive Assistant — Android App
 
+> **Smart Keychain fork.** This review branch removes raw notification, media and peer identifiers from diagnostic logs. Use synthetic parser examples. BLE peer trust is still under review. See [the project audit](https://github.com/arjunptm/smart-keychain/issues/13) before following the upstream installation instructions below.
+
 The companion app for **[Drive Assistant](https://github.com/DEMP1993/Drive-assistant-device-firmware)** —
 a small, round display for your car dashboard or bike handlebar. The app
 connects your phone to the display over Bluetooth Low Energy and sends it

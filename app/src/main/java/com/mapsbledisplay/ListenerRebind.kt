@@ -66,7 +66,7 @@ object ListenerRebind {
             NotificationListenerService.requestRebind(component)
             Log.i(TAG, "Listener war nicht gebunden -> Komponente umgeschaltet")
         } catch (e: Exception) {
-            Log.w(TAG, "Neu binden fehlgeschlagen: ${e.message}")
+            Log.w(TAG, "Neu binden fehlgeschlagen: ${e.javaClass.simpleName}")
         }
     }
 }

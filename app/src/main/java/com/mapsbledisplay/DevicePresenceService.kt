@@ -43,10 +43,10 @@ class DevicePresenceService : CompanionDeviceService() {
     private fun appeared(address: String) {
         val mac = address.uppercase()
         if (BackgroundScan.isPaused(this)) {
-            Log.i(TAG, "Drive Assistant sichtbar ($mac), Auto-Verbinden pausiert")
+            Log.i(TAG, "Drive Assistant sichtbar, Auto-Verbinden pausiert")
             return
         }
-        Log.i(TAG, "Drive Assistant sichtbar ($mac) -> verbinde")
+        Log.i(TAG, "Drive Assistant sichtbar -> verbinde")
         DeviceService.start(this, mac)
         // Prozess evtl. gerade frisch gestartet: Listener pruefen und ggf. neu binden
         ListenerRebind.healSoon(this)

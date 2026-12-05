@@ -50,7 +50,7 @@ object MediaWatcher {
                     { _ -> rebind() }, listenerComponent
                 )
             } catch (e: SecurityException) {
-                Log.w(TAG, "Kein Zugriff auf Media-Sessions: ${e.message}")
+                Log.w(TAG, "Kein Zugriff auf Media-Sessions: ${e.javaClass.simpleName}")
                 sessionManager = null
                 return
             }
@@ -65,9 +65,8 @@ object MediaWatcher {
             controllers.forEach { it.unregisterCallback(controllerCallback) }
             controllers = mgr.getActiveSessions(listenerComponent).orEmpty()
             controllers.forEach { it.registerCallback(controllerCallback) }
-            Log.i(TAG, "Aktive Media-Sessions: ${controllers.map { it.packageName }}")
         } catch (e: SecurityException) {
-            Log.w(TAG, "getActiveSessions verweigert: ${e.message}")
+            Log.w(TAG, "getActiveSessions verweigert: ${e.javaClass.simpleName}")
             controllers = emptyList()
         }
         push()
@@ -99,7 +98,6 @@ object MediaWatcher {
         }
         if (payload != lastSent) {
             lastSent = payload
-            Log.i(TAG, "Sende Media -> $payload")
             BleManager.sendMedia(payload)
         }
     }
@@ -119,6 +117,5 @@ object MediaWatcher {
             'V' -> tc.skipToPrevious()
             else -> Log.w(TAG, "Unbekanntes Kommando: $cmd")
         }
-        Log.i(TAG, "Kommando '${cmd.toInt().toChar()}' -> ${c.packageName}")
     }
 }

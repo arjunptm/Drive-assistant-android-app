@@ -45,7 +45,7 @@ class DeviceFoundReceiver : BroadcastReceiver() {
                     ?: emptyList()
 
         val address = results.firstOrNull()?.device?.address ?: return
-        Log.i(TAG, "Drive Assistant gesehen ($address) -> verbinde")
+        Log.i(TAG, "Drive Assistant gesehen -> verbinde")
         DeviceService.start(context, address)
     }
 }

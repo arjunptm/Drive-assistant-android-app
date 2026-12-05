@@ -119,7 +119,7 @@ object BleManager {
         try {
             adapter?.bluetoothLeScanner?.stopScan(scanCallback)
         } catch (e: Exception) {
-            Log.w(TAG, "stopScan: ${e.message}")
+            Log.w(TAG, "stopScan: ${e.javaClass.simpleName}")
         }
     }
 
@@ -128,9 +128,7 @@ object BleManager {
             // Der Stack liefert oft mehrere Treffer kurz hintereinander, bevor
             // stopScan greift - nur den ersten nehmen, sonst zwei GATT-Verbindungen
             if (!scanning) return
-            val name = result.device.name ?: result.scanRecord?.deviceName
-            Log.i(TAG, "Gefunden: $name / ${result.device.address}")
-            // Service-UUID hat schon gefiltert; Name als zusaetzliche Sicherheit
+            Log.i(TAG, "Geraet mit passender Service-UUID gefunden")
             stopScan()
             connect(result.device)
         }
@@ -152,10 +150,10 @@ object BleManager {
         val device = try {
             adapter?.getRemoteDevice(address)
         } catch (e: IllegalArgumentException) {
-            Log.w(TAG, "Ungueltige Adresse $address"); null
+            Log.w(TAG, "Ungueltige Adresse"); null
         } ?: return
         stopScan()
-        Log.i(TAG, "Direktverbindung zu $address")
+        Log.i(TAG, "Direktverbindung gestartet")
         connect(device)
     }
 

@@ -58,7 +58,7 @@ object CompanionPairing {
                 mgr.associations.firstOrNull()
             }?.uppercase()
         } catch (e: Exception) {
-            Log.w(TAG, "Kopplungen nicht lesbar: ${e.message}")
+            Log.w(TAG, "Kopplungen nicht lesbar: ${e.javaClass.simpleName}")
             null
         }
     }
@@ -75,9 +75,9 @@ object CompanionPairing {
         try {
             @Suppress("DEPRECATION")
             cdm(context)?.startObservingDevicePresence(address)
-            Log.i(TAG, "System beobachtet Drive Assistant $address")
+            Log.i(TAG, "System beobachtet Drive Assistant")
         } catch (e: Exception) {
-            Log.w(TAG, "startObservingDevicePresence: ${e.message}")
+            Log.w(TAG, "startObservingDevicePresence: ${e.javaClass.simpleName}")
         }
     }
 
@@ -113,11 +113,11 @@ object CompanionPairing {
             override fun onAssociationPending(intentSender: IntentSender) = onDialog(intentSender)
 
             override fun onAssociationCreated(associationInfo: AssociationInfo) {
-                Log.i(TAG, "Gekoppelt: ${associationInfo.deviceMacAddress}")
+                Log.i(TAG, "Geraet gekoppelt")
             }
 
             override fun onFailure(error: CharSequence?) {
-                Log.w(TAG, "Kopplung fehlgeschlagen: $error")
+                Log.w(TAG, "Kopplung fehlgeschlagen")
                 inProgress = false
                 onFailed(error?.toString() ?: "")
             }

@@ -26,8 +26,6 @@ class MapsNotificationListenerService : NotificationListenerService() {
     companion object {
         private const val TAG = "MapsListener"
         private const val MAPS_PKG = "com.google.android.apps.maps"
-        /** Auf true setzen, um die rohen Benachrichtigungsfelder zu loggen. */
-        const val DEBUG_DUMP = true
         /** Kantenlaenge der Monochrom-Bitmap, die zum ESP32 geschickt wird. */
         private const val ICON_SIZE = 40
 
@@ -80,14 +78,6 @@ class MapsNotificationListenerService : NotificationListenerService() {
         val sub = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
 
-        if (DEBUG_DUMP) {
-            Log.d(TAG, "----- Maps-Notification -----")
-            Log.d(TAG, "title   = $title")
-            Log.d(TAG, "text    = $text")
-            Log.d(TAG, "subText = $sub")
-            Log.d(TAG, "bigText = $bigText")
-        }
-
         // Uebersicht/Neuberechnung ohne Anweisung: Navigation laeuft weiter,
         // das Display behaelt die letzte Anweisung (kein Text-/Pfeil-Wechsel)
         if (NavParser.isStatusOnly(title, text ?: bigText)) {
@@ -104,7 +94,6 @@ class MapsNotificationListenerService : NotificationListenerService() {
         val payload = nav.toPayload()
         if (payload != lastSentPayload) {
             lastSentPayload = payload
-            Log.i(TAG, "Sende -> $payload")
             BleManager.send(nav)
         }
         sendManeuverIcon(sbn)
@@ -116,10 +105,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
      */
     private fun sendManeuverIcon(sbn: StatusBarNotification) {
         val icon = sbn.notification.getLargeIcon()
-        if (icon == null) {
-            if (DEBUG_DUMP) Log.d(TAG, "kein largeIcon in der Benachrichtigung")
-            return
-        }
+        if (icon == null) return
         val drawable = icon.loadDrawable(this) ?: return
 
         val bmp = Bitmap.createBitmap(ICON_SIZE, ICON_SIZE, Bitmap.Config.ARGB_8888)
@@ -179,7 +165,6 @@ class MapsNotificationListenerService : NotificationListenerService() {
         // gilt die Navigation als beendet -> "end" an den ESP32 (zeigt kurz
         // "Navigation beendet", dann den Wartebildschirm).
         if (sbn?.packageName != MAPS_PKG) return
-        if (DEBUG_DUMP) Log.d(TAG, "Maps-Notification entfernt (Ende-Timer laeuft)")
         if (lastSentPayload != null && lastSentPayload != END_PAYLOAD) {
             mainHandler.removeCallbacks(navEndRunnable)
             mainHandler.postDelayed(navEndRunnable, NAV_END_DELAY_MS)
@@ -214,7 +199,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
                 ?.filter { it.packageName == MAPS_PKG }
                 ?.forEach { onNotificationPosted(it) }
         } catch (e: Exception) {
-            Log.w(TAG, "activeNotifications nicht lesbar: ${e.message}")
+            Log.w(TAG, "activeNotifications nicht lesbar: ${e.javaClass.simpleName}")
         }
     }
 }
