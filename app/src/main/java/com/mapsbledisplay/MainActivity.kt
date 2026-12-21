@@ -3,6 +3,7 @@ package com.mapsbledisplay
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -113,6 +114,8 @@ class MainActivity : AppCompatActivity() {
                 menu.add(0, 1, 0, R.string.menu_setup)
                 menu.add(0, 2, 1, R.string.menu_help)
                 menu.add(0, 3, 2, R.string.forget_phone)
+                if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+                    menu.add(0, 4, 3, "Maps metadata inspection (test)")
                 setOnMenuItemClickListener { item ->
                     when (item.itemId) {
                         1 -> SetupActivity.start(this@MainActivity)
@@ -126,6 +129,7 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 refreshPairUi()
                             }.show()
+                        4 -> showMapsInspection()
                     }
                     true
                 }
@@ -133,6 +137,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         observeState()
+    }
+
+    private fun showMapsInspection() {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Stationary Maps metadata inspection")
+            .setMessage("After separate approval for real notification access, start a two-minute inspection (up to 40 events). Only field presence/type, parser classification and icon aggregate counts are shown. No notification text, images or identifiers are saved or logged.")
+            .setPositiveButton("Start") { _, _ ->
+                toast(if (MapsNotificationListenerService.startMetadataInspection())
+                    "Inspection started. Stop and view counts from this menu." else
+                    "Notification listener unavailable.")
+            }
+            .setNeutralButton("Stop / view counts") { _, _ ->
+                val report = MapsNotificationListenerService.finishMetadataInspection() ?: "No inspection available."
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("Maps metadata counts")
+                    .setMessage(report)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     override fun onResume() {
