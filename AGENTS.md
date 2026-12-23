@@ -10,7 +10,7 @@ On the audit branch, verify the Gradle 8.7 wrapper JAR against its published che
 
 Follow the current central transport decision and the matching standalone watch contract. Continue exercising the conservative notification classifier with synthetic fixtures.
 
-Keep navigation-only debug trials isolated from media session enumeration and playback commands, including on listener refresh and BLE reconnect. Review both call sites when changing this boundary. Stopping the metadata probe does not revoke Android notification access.
+Keep navigation-only debug trials isolated from media session enumeration and playback commands, including on listener refresh and BLE reconnect. Review both call sites when changing this boundary. Stopping the metadata probe does not revoke Android notification access. Use -PmusicTrial=true only for a separately approved debug music trial. Filter controllers by package before reading playback or metadata. Default debug builds remain Maps-only.
 
 Follow the central native-first decisions and controlled M5 acceptance. The debuggable APK has an explicitly armed, bounded Maps metadata inspection in the main menu. Use it only while stationary after separate authorization for actual notification access. It returns aggregate field/type, classifier, icon and lifecycle counts in memory; keep it out of ordinary release UI and never record raw notification content. Preserve the secure transport and classifier until inspected evidence justifies a reviewed change.
 

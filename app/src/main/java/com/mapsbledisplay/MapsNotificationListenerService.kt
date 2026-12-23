@@ -16,7 +16,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
         // Debug navigation trials must never enumerate media sessions or act on playback buttons.
         val mediaAllowed: Boolean
             get() = connected.value && bound?.let {
-                it.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
+                BuildConfig.MUSIC_TRIAL || it.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
             } == true
         fun refreshActive() { bound?.refresh() }
         fun clearSession() { bound?.clear(); MediaWatcher.stop() }
