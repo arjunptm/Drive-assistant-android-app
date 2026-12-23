@@ -13,6 +13,11 @@ class MapsNotificationListenerService : NotificationListenerService() {
         private const val MAPS = "com.google.android.apps.maps"
         val connected = MutableStateFlow(false)
         private var bound: MapsNotificationListenerService? = null
+        // Debug navigation trials must never enumerate media sessions or act on playback buttons.
+        val mediaAllowed: Boolean
+            get() = connected.value && bound?.let {
+                it.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
+            } == true
         fun refreshActive() { bound?.refresh() }
         fun clearSession() { bound?.clear(); MediaWatcher.stop() }
         fun startMetadataInspection(): Boolean = bound?.beginInspection() ?: false
@@ -74,7 +79,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
         if (!connected.value || BleManager.state.value != BleManager.State.CONNECTED) return
         try {
             activeNotifications?.filter { it.packageName == MAPS }?.sortedBy { it.postTime }?.forEach(::processPosted)
-            MediaWatcher.start(this)
+            if (mediaAllowed) MediaWatcher.start(this)
         } catch (_: SecurityException) { releaseAccess() }
     }
     private fun beginInspection(): Boolean {

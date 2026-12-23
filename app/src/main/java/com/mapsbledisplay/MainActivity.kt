@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private val pairLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        PairingTrace.event(this, "main chooser result code=${result.resultCode} dataPresent=${result.data != null}")
         CompanionPairing.finish(this, result.data.takeIf { result.resultCode == Activity.RESULT_OK })
         refreshPairUi()
         if (result.resultCode == Activity.RESULT_OK && CompanionPairing.isPaired(this)) {
