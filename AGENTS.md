@@ -17,3 +17,5 @@ Follow the central native-first decisions and controlled M5 acceptance. The debu
 For failed synthetic enrollment, the separate pairing-stage diagnostic branch emits fixed debug-only chooser, GATT and secure-channel states under `KeychainPairing`. Use targeted app-process logs, never device identifiers, personal payloads, numeric comparison digits or exception messages. Association selection remains separate from authenticated ownership; trace outcomes without weakening the trust checks.
 
 Normalize validated colon-separated peer addresses to uppercase at the Android BluetoothAdapter API boundary. Companion Device Manager's MacAddress string may use lowercase and previously triggered an invalid-argument exception before GATT began. Preserve exact identity comparisons (case-insensitive), authenticated ownership gates and the debug-only trace; validate the correction on the controlled hardware session.
+
+Personal preview release uses ordinary release with MUSIC_TRIAL false and YouTube Music filtering in every variant. Build unsigned offline without keystore.properties and sign privately outside Gradle. Preserve the signing certificate across upgrades.

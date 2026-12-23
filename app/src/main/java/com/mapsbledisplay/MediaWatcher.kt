@@ -77,7 +77,7 @@ object MediaWatcher {
         try {
             controllers.forEach { it.unregisterCallback(controllerCallback) }
             controllers = mgr.getActiveSessions(listenerComponent).orEmpty().filter {
-                !BuildConfig.MUSIC_TRIAL || it.packageName == "com.google.android.apps.youtube.music"
+                it.packageName == "com.google.android.apps.youtube.music"
             }
             controllers.forEach { it.registerCallback(controllerCallback) }
         } catch (e: SecurityException) {
