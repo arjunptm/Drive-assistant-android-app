@@ -76,7 +76,9 @@ object MediaWatcher {
         val mgr = sessionManager ?: return
         try {
             controllers.forEach { it.unregisterCallback(controllerCallback) }
-            controllers = mgr.getActiveSessions(listenerComponent).orEmpty()
+            controllers = mgr.getActiveSessions(listenerComponent).orEmpty().filter {
+                it.packageName == "com.google.android.apps.youtube.music"
+            }
             controllers.forEach { it.registerCallback(controllerCallback) }
         } catch (e: SecurityException) {
             Log.w(TAG, "getActiveSessions verweigert: ${e.javaClass.simpleName}")
@@ -89,7 +91,9 @@ object MediaWatcher {
     private fun pick(): MediaController? =
         controllers.firstOrNull {
             it.playbackState?.state == PlaybackState.STATE_PLAYING
-        } ?: controllers.firstOrNull { it.metadata != null }
+        } ?: controllers.firstOrNull {
+            it.playbackState?.state == PlaybackState.STATE_PAUSED
+        }
 
     /** Aktuellen Stand (dedupliziert) an den ESP32 schicken. */
     private fun push() {
@@ -119,18 +123,14 @@ object MediaWatcher {
     /** Tasten-Kommando vom Display ausfuehren ('P' Play/Pause, 'N', 'V'). */
     fun handleCommand(cmd: Byte) {
         if (!MapsNotificationListenerService.connected.value || BleManager.state.value != BleManager.State.CONNECTED) return
-        val c = pick()
-        if (c == null) {
-            Log.w(TAG, "Kommando '${cmd.toInt().toChar()}' - keine Media-Session")
-            return
-        }
+        val c = pick() ?: return
         val tc = c.transportControls
         when (cmd.toInt().toChar()) {
             'P' -> if (c.playbackState?.state == PlaybackState.STATE_PLAYING)
                        tc.pause() else tc.play()
             'N' -> tc.skipToNext()
             'V' -> tc.skipToPrevious()
-            else -> Log.w(TAG, "Unbekanntes Kommando: $cmd")
+            else -> return
         }
     }
 }

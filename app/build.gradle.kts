@@ -20,8 +20,9 @@ android {
         applicationId = "com.mapsbledisplay"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.22"
+        buildConfigField("boolean", "MUSIC_TRIAL", "false")
+        versionCode = 5
+        versionName = "0.23-preview01"
     }
 
     signingConfigs {
@@ -36,6 +37,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            val trial = providers.gradleProperty("musicTrial").orNull == "true"
+            buildConfigField("boolean", "MUSIC_TRIAL", trial.toString())
+        }
         release {
             if (keystoreProps.isNotEmpty()) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
@@ -54,6 +59,7 @@ android {
         jvmTarget = "17"
     }
     buildFeatures {
+        buildConfig = true
         viewBinding = true
     }
 }

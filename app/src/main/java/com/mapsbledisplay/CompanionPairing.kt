@@ -21,14 +21,14 @@ object CompanionPairing {
 
     private fun prefs(c: Context) = c.getSharedPreferences("enrolled_peer", Context.MODE_PRIVATE)
     private fun manager(c: Context) = c.getSystemService(CompanionDeviceManager::class.java)
-    fun isSupported(c: Context) = Build.VERSION.SDK_INT >= 29 &&
+    fun isSupported(c: Context) =
         c.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP)
     fun pairedAddress(c: Context): String? = prefs(c).getString("address", null)
     fun isPaired(c: Context) = pairedAddress(c) != null
     fun matches(c: Context, address: String) = pairedAddress(c)?.equals(address, true) == true
 
-    // Called only after the user-selected secure socket has connected and Android reports a bond.
-    fun remember(c: Context, address: String) = prefs(c).edit().putString("address", address).commit()
+    fun remember(c: Context, address: String) = prefs(c).edit()
+        .clear().putString("address", address).commit()
 
     @Suppress("DEPRECATION")
     fun ensureObserving(c: Context) {
@@ -67,6 +67,7 @@ object CompanionPairing {
 
     @Suppress("DEPRECATION")
     fun start(context: Context, onDialog: (IntentSender) -> Unit, onFailed: (String) -> Unit) {
+        PairingTrace.event(context, "chooser requested supported=${isSupported(context)} paired=${isPaired(context)} active=$inProgress")
         if (!isSupported(context) || isPaired(context) || inProgress) return
         val mgr = manager(context) ?: return
         val filter = BluetoothLeDeviceFilter.Builder().setScanFilter(
@@ -78,14 +79,25 @@ object CompanionPairing {
         inProgress = true
         try {
             mgr.associate(request, object : CompanionDeviceManager.Callback() {
-                override fun onDeviceFound(chooserLauncher: IntentSender) = onDialog(chooserLauncher)
-                override fun onAssociationPending(intentSender: IntentSender) = onDialog(intentSender)
+                override fun onDeviceFound(chooserLauncher: IntentSender) {
+                    PairingTrace.event(context, "legacy chooser callback")
+                    onDialog(chooserLauncher)
+                }
+                override fun onAssociationPending(intentSender: IntentSender) {
+                    PairingTrace.event(context, "association pending callback")
+                    onDialog(intentSender)
+                }
+                override fun onAssociationCreated(associationInfo: AssociationInfo) {
+                    PairingTrace.event(context, "association created callback addressPresent=${associationInfo.deviceMacAddress != null}")
+                }
                 override fun onFailure(error: CharSequence?) {
+                    PairingTrace.event(context, "association failure callback")
                     inProgress = false
                     onFailed("Association failed")
                 }
             }, null)
         } catch (_: RuntimeException) {
+            PairingTrace.event(context, "association request exception")
             inProgress = false
             onFailed("Association unavailable")
         }
@@ -95,11 +107,13 @@ object CompanionPairing {
     fun finish(context: Context, result: Intent? = null) {
         val selectedByUser = inProgress
         inProgress = false
+        PairingTrace.event(context, "chooser finish active=$selectedByUser resultPresent=${result != null} paired=${isPaired(context)}")
         if (!selectedByUser || result == null || isPaired(context)) return
         val address = if (Build.VERSION.SDK_INT >= 33)
             result.getParcelableExtra(CompanionDeviceManager.EXTRA_ASSOCIATION, AssociationInfo::class.java)
                 ?.deviceMacAddress?.toString()
         else result.getParcelableExtra<ScanResult>(CompanionDeviceManager.EXTRA_DEVICE)?.device?.address
+        PairingTrace.event(context, "chooser addressPresent=${address != null} permission=${Permissions.hasBle(context)}")
         if (address != null) {
             if (Permissions.hasBle(context)) BleManager.enroll(address)
             else removeAssociation(context, address)

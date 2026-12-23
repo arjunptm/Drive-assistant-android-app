@@ -1,31 +1,26 @@
 package com.mapsbledisplay
 
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothGatt
-import android.bluetooth.BluetoothGattCallback
-import android.bluetooth.BluetoothGattCharacteristic
-import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothProfile
-import android.bluetooth.BluetoothSocket
+import android.bluetooth.*
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import java.io.IOException
+import androidx.core.content.ContextCompat
 import java.util.Calendar
 import java.util.UUID
-import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Central for the StopWatch secure LE connection-oriented channel. */
 @SuppressLint("MissingPermission")
 object BleManager {
     val SERVICE_UUID: UUID = UUID.fromString("87d6c1cb-2194-4b28-9199-6c9d73298a20")
-    private val CHANNEL_UUID = UUID.fromString("87d6c1cc-2194-4b28-9199-6c9d73298a20")
-    private const val DISCOVERY_TIMEOUT_MS = 12_000L
-    private const val CONNECT_TIMEOUT_MS = 60_000L
+    private val dataId = UUID.fromString("87d6c1cd-2194-4b28-9199-6c9d73298a20")
+    private val cccd = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+    private val controlId = UUID.fromString("87d6c1cf-2194-4b28-9199-6c9d73298a20")
     enum class State { DISCONNECTED, CONNECTING, CONNECTED }
     private val status = MutableStateFlow(State.DISCONNECTED)
     val state = status.asStateFlow()
@@ -33,241 +28,259 @@ object BleManager {
     val lastSent = sent.asStateFlow()
     private lateinit var context: Context
     private val main = Handler(Looper.getMainLooper())
-    private val writer = Executors.newSingleThreadExecutor()
-    private data class Update(val link: BluetoothSocket, val frame: ByteArray, val display: String?, val personal: Boolean)
-    private val pending = linkedMapOf<Byte, Update>()
-    private var draining = false
-    private class Attempt(val device: BluetoothDevice, val address: String, val enrolling: Boolean) {
-        val discovery = ChannelDiscovery()
-        var gatt: BluetoothGatt? = null
-    }
-    private var attempt: Attempt? = null
-    @Volatile private var socket: BluetoothSocket? = null
-    private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
+    private data class Update(val frame: ByteArray, val display: String?, val personal: Boolean)
+    @Volatile private var active: Link? = null
+    private val manager get() = context.getSystemService(BluetoothManager::class.java)
 
     fun init(ctx: Context) { context = ctx.applicationContext }
-    fun isBluetoothOn() = Permissions.hasBle(context) && adapter?.isEnabled == true
+    fun isBluetoothOn() = Permissions.hasBle(context) && manager?.adapter?.isEnabled == true
+    fun startScanAndConnect() { CompanionPairing.pairedAddress(context)?.let { connectTo(it) } }
+    fun connectTo(address: String) = open(address, false)
+    fun enroll(address: String) = open(address, true)
 
-    fun startScanAndConnect() {
-        CompanionPairing.pairedAddress(context)?.let { connectTo(it) }
-    }
-
-    fun connectTo(address: String) = open(address, enrolling = false)
-    fun enroll(address: String) {
-        if (!open(address, enrolling = true)) CompanionPairing.removeAssociation(context, address)
-    }
-
-    private fun open(address: String, enrolling: Boolean): Boolean {
-        if (Build.VERSION.SDK_INT < 29 || !isBluetoothOn() || attempt != null || socket != null) return false
-        try {
-            val device = adapter?.getRemoteDevice(address) ?: return false
-            if (!expectedPeer(device, address, enrolling)) return false
-            val next = Attempt(device, address, enrolling)
-            attempt = next
-            status.value = State.CONNECTING
-            next.gatt = device.connectGatt(
-                context, false, DiscoveryCallback(next), BluetoothDevice.TRANSPORT_LE,
-                BluetoothDevice.PHY_LE_1M_MASK, main
-            ) ?: run { disconnect(); return false }
+    private fun open(address: String, enrolling: Boolean) {
+        if (active != null || !CompanionPairing.isSupported(context) || !isBluetoothOn()) return
+        val canonical = canonicalBluetoothAddress(address) ?: return
+        val device = manager?.adapter?.getRemoteDevice(canonical) ?: return
+        val link = Link(device, enrolling)
+        active = link
+        status.value = State.CONNECTING
+        link.runStep("register") {
+            if (enrolling) {
+                check(!CompanionPairing.isPaired(context) && device.bondState == BluetoothDevice.BOND_NONE)
+            } else check(owned())
+            connect()
             main.postDelayed({
-                if (attempt === next && next.gatt != null) disconnect()
-            }, DISCOVERY_TIMEOUT_MS)
-            main.postDelayed({
-                if (attempt === next) disconnect()
-            }, CONNECT_TIMEOUT_MS)
-            return true
-        } catch (_: IllegalArgumentException) {
-            disconnect()
-        } catch (_: SecurityException) {
-            disconnect()
-        }
-        return false
-    }
-
-    private fun expectedPeer(device: BluetoothDevice, address: String, enrolling: Boolean): Boolean {
-        if (!Permissions.hasBle(context) || !device.address.equals(address, true)) return false
-        return if (enrolling) CompanionPairing.pairedAddress(context) == null
-        else CompanionPairing.matches(context, address) && device.bondState == BluetoothDevice.BOND_BONDED
-    }
-
-    private class DiscoveryCallback(private val next: Attempt) : BluetoothGattCallback() {
-        private fun current(gatt: BluetoothGatt) = attempt === next && next.gatt === gatt
-
-        override fun onConnectionStateChange(gatt: BluetoothGatt, result: Int, linkState: Int) {
-            if (!current(gatt)) return
-            gattOperation {
-                if (result != BluetoothGatt.GATT_SUCCESS) return@gattOperation false
-                if (linkState == BluetoothProfile.STATE_CONNECTED) {
-                    return@gattOperation next.discovery.connected() && gatt.discoverServices()
-                }
-                if (linkState != BluetoothProfile.STATE_DISCONNECTED) return@gattOperation false
-                val channel = next.discovery.disconnected() ?: return@gattOperation false
-                if (!expectedPeer(next.device, next.address, next.enrolling)) return@gattOperation false
-                next.gatt = null
-                gatt.close()
-                openSecureChannel(next, channel)
-                true
-            }
-        }
-
-        override fun onServicesDiscovered(gatt: BluetoothGatt, result: Int) {
-            if (!current(gatt)) return
-            gattOperation {
-                if (result != BluetoothGatt.GATT_SUCCESS || !next.discovery.reading()) return@gattOperation false
-                val value = gatt.getService(SERVICE_UUID)?.getCharacteristic(CHANNEL_UUID)
-                    ?: return@gattOperation false
-                gatt.readCharacteristic(value)
-            }
-        }
-
-        override fun onCharacteristicRead(
-            gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, result: Int
-        ) = channelRead(gatt, characteristic, value, result)
-
-        @Deprecated("Legacy callback on Android 10–12")
-        @Suppress("DEPRECATION")
-        override fun onCharacteristicRead(
-            gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, result: Int
-        ) {
-            if (Build.VERSION.SDK_INT < 33)
-                channelRead(gatt, characteristic, characteristic.value ?: byteArrayOf(), result)
-        }
-
-        private fun channelRead(
-            gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, result: Int
-        ) {
-            if (!current(gatt)) return
-            gattOperation {
-                if (result != BluetoothGatt.GATT_SUCCESS || characteristic.uuid != CHANNEL_UUID ||
-                    characteristic.service.uuid != SERVICE_UUID) return@gattOperation false
-                if (!next.discovery.accept(value)) return@gattOperation false
-                // Wait for the discovery link's disconnect callback before opening CoC.
-                gatt.disconnect()
-                true
-            }
+                if (active === this && !ready) fail("timeout")
+            }, if (enrolling) 60000L else 15000L)
         }
     }
 
-    private inline fun gattOperation(operation: () -> Boolean) {
-        try {
-            if (!operation()) disconnect()
-        } catch (_: SecurityException) {
-            disconnect()
-        } catch (_: IOException) {
+    // Android callbacks and all application state changes are serialized on main.
+    private class Link(val device: BluetoothDevice, val enrolling: Boolean) {
+        var ready = false
+        private var controls: BluetoothGattCharacteristic? = null
+        var client: BluetoothGatt? = null
+        private var data: BluetoothGattCharacteristic? = null
+        private var mtu = 23
+        private var waitingForBond = false
+        private var registered = false
+        private val pending = linkedMapOf<Byte, Update>()
+        private var writing: Update? = null
+        private var operation = 0
+
+        fun owned() = CompanionPairing.matches(context, device.address) &&
+            device.bondState == BluetoothDevice.BOND_BONDED
+
+        fun fail(stage: String) {
+            if (active !== this) return
+            PairingTrace.event(context, "GATT rejected stage=$stage")
             disconnect()
         }
-    }
 
-    private fun closeGatt(gatt: BluetoothGatt) {
-        try { gatt.disconnect() } catch (_: SecurityException) { }
-        try { gatt.close() } catch (_: SecurityException) { }
-    }
-
-    private fun openSecureChannel(next: Attempt, channel: Int) {
-        if (Build.VERSION.SDK_INT < 29) throw IOException("LE CoC unavailable")
-        val s = next.device.createL2capChannel(channel)
-        socket = s
-        Thread({
+        fun runStep(stage: String, action: Link.() -> Unit) {
+            if (active !== this) return
             try {
-                s.connect()
-                if (s.maxTransmitPacketSize < 4) return@Thread
-                val now = Calendar.getInstance()
-                val seconds = now.get(Calendar.HOUR_OF_DAY) * 3600 +
-                    now.get(Calendar.MINUTE) * 60 + now.get(Calendar.SECOND)
-                s.outputStream.write(byteArrayOf('T'.code.toByte(), (seconds shr 16).toByte(),
-                    (seconds shr 8).toByte(), seconds.toByte()))
-                val input = s.inputStream
-                val command = ByteArray(2)
-                if (input.read(command) != 1 || command[0] != 'R'.code.toByte()) return@Thread
-                main.post { finishConnect(next, s) }
-                while (input.read(command) == 1) {
-                    val value = command[0]
-                    if (value == 'P'.code.toByte() || value == 'N'.code.toByte() || value == 'V'.code.toByte()) {
-                        main.post {
-                            if (usable(s) && MapsNotificationListenerService.connected.value)
-                                MediaWatcher.handleCommand(value)
+                check(Permissions.hasBle(context))
+                action()
+            } catch (_: Exception) { fail(stage) }
+        }
+
+        private val bonds = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                @Suppress("DEPRECATION")
+                val peer = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                if (peer != device) return
+                runStep("bond change") {
+                    if (intent.action == "android.bluetooth.device.action.KEY_MISSING") {
+                        fail("key missing")
+                    } else if (intent.action == BluetoothDevice.ACTION_PAIRING_REQUEST) {
+                        check(waitingForBond)
+                    } else {
+                        val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
+                        check(waitingForBond && state != BluetoothDevice.BOND_NONE)
+                        if (state == BluetoothDevice.BOND_BONDED) {
+                            waitingForBond = false
+                            subscribe()
                         }
                     }
                 }
-            } catch (_: IOException) {
-                // Failed security negotiation, timeout or radio disconnect.
-            } catch (_: SecurityException) {
-                // Permission was withdrawn.
-            } finally {
-                main.post { if (socket === s) disconnect() }
             }
-        }, "keychain-link").start()
-    }
+        }
 
-    private fun finishConnect(next: Attempt, s: BluetoothSocket) {
-        if (attempt !== next || socket !== s) return
-        gattOperation {
-            if (!expectedPeer(next.device, next.address, next.enrolling) ||
-                next.device.bondState != BluetoothDevice.BOND_BONDED ||
-                (next.enrolling && !CompanionPairing.remember(context, next.address))) return@gattOperation false
-            attempt = null
+        fun connect() {
+            val filter = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+            filter.addAction(BluetoothDevice.ACTION_PAIRING_REQUEST)
+            filter.addAction("android.bluetooth.device.action.KEY_MISSING")
+            ContextCompat.registerReceiver(context, bonds, filter, ContextCompat.RECEIVER_EXPORTED)
+            registered = true
+            client = checkNotNull(device.connectGatt(context, false, outbound,
+                BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, main))
+            PairingTrace.event(context, "GATT connecting")
+        }
+
+        private fun finish() {
+            check(device.bondState == BluetoothDevice.BOND_BONDED)
+            if (enrolling) {
+                check(!CompanionPairing.isPaired(context) && CompanionPairing.remember(context, device.address))
+            }
+            check(owned())
+            ready = true
             status.value = State.CONNECTED
-            if (next.enrolling) BackgroundScan.start(context)
+            PairingTrace.event(context, "bonded GATT ready")
+            if (enrolling) BackgroundScan.start(context)
             CompanionPairing.ensureObserving(context)
             DeviceService.start(context)
             MapsNotificationListenerService.refreshActive()
-            true
         }
-    }
 
-    private fun usable(s: BluetoothSocket): Boolean {
-        return try {
-            socket === s && status.value == State.CONNECTED && Permissions.hasBle(context) &&
-                s.remoteDevice.bondState == BluetoothDevice.BOND_BONDED &&
-                CompanionPairing.matches(context, s.remoteDevice.address)
-        } catch (_: SecurityException) { false }
+        private val outbound = object : BluetoothGattCallback() {
+            override fun onConnectionStateChange(g: BluetoothGatt, result: Int, state: Int) {
+                runStep("connection") {
+                    check(g === client && result == 0 && state == BluetoothProfile.STATE_CONNECTED)
+                    check(g.requestMtu(247))
+                }
+            }
+            override fun onMtuChanged(g: BluetoothGatt, size: Int, result: Int) {
+                runStep("MTU") {
+                    check(g === client && result == 0 && size >= MIN_FRAME_MTU)
+                    val first = mtu == 23
+                    mtu = size
+                    if (first) check(g.discoverServices())
+                }
+            }
+            override fun onServicesDiscovered(g: BluetoothGatt, result: Int) {
+                runStep("discovery") {
+                    check(g === client && result == 0 && data == null)
+                    val service = checkNotNull(g.getService(SERVICE_UUID))
+                    data = checkNotNull(service.getCharacteristic(dataId))
+                    controls = checkNotNull(service.getCharacteristic(controlId))
+                    if (enrolling) {
+                        check(device.bondState == BluetoothDevice.BOND_NONE)
+                        waitingForBond = true
+                        check(device.createBond())
+                        PairingTrace.event(context, "bond requested")
+                    } else subscribe()
+                }
+            }
+            override fun onCharacteristicWrite(g: BluetoothGatt, ch: BluetoothGattCharacteristic, result: Int) {
+                runStep("write") {
+                    check(g === client && ch === data && result == 0)
+                    operation++
+                    if (!ready) {
+                        finish()
+                    } else {
+                        val update = checkNotNull(writing)
+                        writing = null
+                        if (update.display != null) sent.value = update.display.takeUnless { it == "end||" }
+                        drain()
+                    }
+                }
+            }
+            override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, result: Int) {
+                runStep("control subscription") {
+                    check(g === client && d.characteristic === controls && d.uuid == cccd && result == 0)
+                    check(!ready && device.bondState == BluetoothDevice.BOND_BONDED)
+                    startClock()
+                }
+            }
+            override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) {
+                runStep("control") {
+                    if (g !== client || ch !== controls || !ready || !owned()) return@runStep
+                    val command = playbackCommand(value) ?: return@runStep
+                    if (MapsNotificationListenerService.mediaAllowed) MediaWatcher.handleCommand(command)
+                }
+            }
+            @Deprecated("Pre-33 callback")
+            override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
+                if (Build.VERSION.SDK_INT < 33) ch.value?.let { onCharacteristicChanged(g, ch, it) }
+            }
+            override fun onServiceChanged(gatt: BluetoothGatt) { fail("service changed") }
+        }
+
+        @Suppress("DEPRECATION")
+        private fun subscribe() {
+            check(device.bondState == BluetoothDevice.BOND_BONDED)
+            val g = checkNotNull(client)
+            val ch = checkNotNull(controls)
+            check(g.setCharacteristicNotification(ch, true))
+            val d = checkNotNull(ch.getDescriptor(cccd))
+            val enable = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            if (Build.VERSION.SDK_INT >= 33) {
+                check(g.writeDescriptor(d, enable) == BluetoothStatusCodes.SUCCESS)
+            } else {
+                d.value = enable
+                check(g.writeDescriptor(d))
+            }
+        }
+
+        // The watch only acknowledges this ordinary clock write on an encrypted bonded link.
+        private fun startClock() {
+            val now = Calendar.getInstance()
+            val t = now.get(Calendar.HOUR_OF_DAY) * 3600 + now.get(Calendar.MINUTE) * 60 + now.get(Calendar.SECOND)
+            transmit(byteArrayOf(84, (t shr 16).toByte(), (t shr 8).toByte(), t.toByte()))
+            PairingTrace.event(context, "GATT clock submitted")
+        }
+
+        @Suppress("DEPRECATION")
+        private fun transmit(bytes: ByteArray) {
+            check(canWriteFrame(bytes.size, mtu, device.bondState == BluetoothDevice.BOND_BONDED))
+            val g = checkNotNull(client)
+            val ch = checkNotNull(data)
+            if (Build.VERSION.SDK_INT >= 33) {
+                check(g.writeCharacteristic(ch, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
+                    BluetoothStatusCodes.SUCCESS)
+            } else {
+                ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                ch.value = bytes
+                check(g.writeCharacteristic(ch))
+            }
+            val id = ++operation
+            main.postDelayed({ if (operation == id) fail("write timeout") }, 6000)
+        }
+
+        fun enqueue(update: Update) {
+            if (!ready) return
+            pending[update.frame[0]] = update
+            drain()
+        }
+
+        private fun drain() {
+            if (writing != null) return
+            while (pending.isNotEmpty()) {
+                val update = pending.remove(pending.keys.first()) ?: continue
+                if (update.personal && !MapsNotificationListenerService.connected.value) continue
+                check(owned())
+                writing = update
+                transmit(update.frame)
+                return
+            }
+        }
+
+        fun close() {
+            pending.clear()
+            writing = null
+            if (registered) runCatching { context.unregisterReceiver(bonds) }
+            runCatching { client?.disconnect() }
+            runCatching { client?.close() }
+            if (enrolling && !CompanionPairing.isPaired(context))
+                CompanionPairing.removeAssociation(context, device.address)
+        }
     }
 
     fun disconnect() {
-        val old = socket
-        socket = null
-        val cancelled = attempt
-        attempt = null
-        cancelled?.discovery?.cancel()
-        cancelled?.gatt?.let(::closeGatt)
-        if (cancelled?.enrolling == true) CompanionPairing.removeAssociation(context, cancelled.address)
-        synchronized(pending) { pending.clear() }
+        val old = active
+        active = null
+        old?.close()
         status.value = State.DISCONNECTED
         sent.value = null
         MapsNotificationListenerService.clearSession()
-        try { old?.close() } catch (_: IOException) { }
     }
 
-    // At most one waiting update per kind. Only the live socket owns these values.
     private fun write(frame: ByteArray, displayed: String? = null, personal: Boolean = false) {
-        val link = socket ?: return
-        synchronized(pending) {
-            pending[frame[0]] = Update(link, frame, displayed, personal)
-            if (draining) return
-            draining = true
-        }
-        writer.execute {
-            while (true) {
-                val next = synchronized(pending) {
-                    val first = pending.keys.firstOrNull()
-                    if (first == null) draining = false
-                    first?.let { pending.remove(it) }
-                } ?: break
-                val s = next.link
-                try {
-                    if (!usable(s) || (next.personal && !MapsNotificationListenerService.connected.value)) continue
-                    // Preserve one update per L2CAP SDU even if an implementation negotiates a small MTU.
-                    if (next.frame.size > s.maxTransmitPacketSize) continue
-                    s.outputStream.write(next.frame)
-                    if (next.display != null) main.post {
-                        if (socket === s && (!next.personal || MapsNotificationListenerService.connected.value))
-                            sent.value = next.display.takeUnless { it == "end||" }
-                    }
-                } catch (_: Exception) {
-                    main.post { if (socket === s) disconnect() }
-                }
-            }
-        }
+        val link = active ?: return
+        if (status.value != State.CONNECTED) return
+        main.post { link.runStep("send") { enqueue(Update(frame, displayed, personal)) } }
     }
 
     fun send(nav: NavData) = sendRaw(nav.toPayload(), personal = true)

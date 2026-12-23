@@ -1,6 +1,7 @@
 package com.mapsbledisplay
 
 import android.app.Notification
+import android.content.pm.ApplicationInfo
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
@@ -12,12 +13,21 @@ class MapsNotificationListenerService : NotificationListenerService() {
         private const val MAPS = "com.google.android.apps.maps"
         val connected = MutableStateFlow(false)
         private var bound: MapsNotificationListenerService? = null
+        // Debug navigation trials must never enumerate media sessions or act on playback buttons.
+        val mediaAllowed: Boolean
+            get() = connected.value && bound?.let {
+                BuildConfig.MUSIC_TRIAL || it.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
+            } == true
         fun refreshActive() { bound?.refresh() }
         fun clearSession() { bound?.clear(); MediaWatcher.stop() }
+        fun startMetadataInspection(): Boolean = bound?.beginInspection() ?: false
+        fun finishMetadataInspection(): String? = bound?.finishInspection()
     }
 
     private val session = NavigationSession()
     private val handler = Handler(Looper.getMainLooper())
+    private var probe: MapsMetadataProbe? = null
+    private val expireProbe = Runnable { probe?.stop() }
     private val end = Runnable {
         if (session.finishRemoval()) BleManager.sendRaw("end||")
     }
@@ -29,7 +39,13 @@ class MapsNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null || sbn.packageName != MAPS || !connected.value ||
+        if (sbn == null || sbn.packageName != MAPS) return
+        try { probe?.sample(sbn) } catch (_: RuntimeException) { probe?.stop() }
+        processPosted(sbn)
+    }
+
+    private fun processPosted(sbn: StatusBarNotification) {
+        if (!connected.value ||
             BleManager.state.value != BleManager.State.CONNECTED) return
         val note = sbn.notification
         val title = note.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
@@ -51,6 +67,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (sbn?.packageName == MAPS) probe?.removal()
         if (sbn?.packageName == MAPS && session.removed(sbn.key)) {
             handler.removeCallbacks(end)
             handler.postDelayed(end, 15000)
@@ -61,9 +78,30 @@ class MapsNotificationListenerService : NotificationListenerService() {
         clear()
         if (!connected.value || BleManager.state.value != BleManager.State.CONNECTED) return
         try {
-            activeNotifications?.filter { it.packageName == MAPS }?.sortedBy { it.postTime }?.forEach(::onNotificationPosted)
-            MediaWatcher.start(this)
+            activeNotifications?.filter { it.packageName == MAPS }?.sortedBy { it.postTime }?.forEach(::processPosted)
+            if (mediaAllowed) MediaWatcher.start(this)
         } catch (_: SecurityException) { releaseAccess() }
+    }
+    private fun beginInspection(): Boolean {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0 || !connected.value) return false
+        handler.removeCallbacks(expireProbe)
+        probe = MapsMetadataProbe(this)
+        handler.postDelayed(expireProbe, 120000)
+        try {
+            activeNotifications?.filter { it.packageName == MAPS }?.forEach { probe?.sample(it, existing = true) }
+        } catch (_: RuntimeException) {
+            handler.removeCallbacks(expireProbe)
+            probe = null
+            return false
+        }
+        return true
+    }
+    private fun finishInspection(): String? {
+        handler.removeCallbacks(expireProbe)
+        val captured = probe ?: return null
+        captured.stop()
+        probe = null
+        return captured.report()
     }
     override fun onListenerConnected() {
         bound = this
@@ -74,6 +112,8 @@ class MapsNotificationListenerService : NotificationListenerService() {
     }
     private fun releaseAccess() {
         if (bound !== this) return
+        handler.removeCallbacks(expireProbe)
+        probe = null
         clear()
         bound = null
         connected.value = false

@@ -59,6 +59,7 @@ class SetupActivity : AppCompatActivity() {
     private val pairLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        PairingTrace.event(this, "setup chooser result code=${result.resultCode} dataPresent=${result.data != null}")
         CompanionPairing.finish(this, result.data.takeIf { result.resultCode == android.app.Activity.RESULT_OK })
         render()
     }
