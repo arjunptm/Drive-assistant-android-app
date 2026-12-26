@@ -127,6 +127,7 @@ object BleManager {
             check(owned())
             ready = true
             status.value = State.CONNECTED
+            FieldDiagnostics.event(context, Signal.LinkReady)
             PairingTrace.event(context, "bonded GATT ready")
             if (enrolling) BackgroundScan.start(context)
             CompanionPairing.ensureObserving(context)
@@ -165,6 +166,8 @@ object BleManager {
             }
             override fun onCharacteristicWrite(g: BluetoothGatt, ch: BluetoothGattCharacteristic, result: Int) {
                 runStep("write") {
+                    if (g === client && ch === data && result != 0 && writing?.display != null)
+                        FieldDiagnostics.event(context, Signal.NavWriteError)
                     check(g === client && ch === data && result == 0)
                     operation++
                     if (!ready) {
@@ -172,6 +175,8 @@ object BleManager {
                     } else {
                         val update = checkNotNull(writing)
                         writing = null
+                        if (update.display != null) FieldDiagnostics.event(context,
+                            if (update.display == "end||") Signal.ClearAck else Signal.GuidanceAck)
                         if (update.display != null) sent.value = update.display.takeUnless { it == "end||" }
                         drain()
                     }
@@ -241,6 +246,8 @@ object BleManager {
 
         fun enqueue(update: Update) {
             if (!ready) return
+            if (update.display != null && pending.containsKey(update.frame[0]))
+                FieldDiagnostics.event(context, Signal.ReplacedPending)
             pending[update.frame[0]] = update
             drain()
         }
@@ -271,6 +278,7 @@ object BleManager {
     fun disconnect() {
         val old = active
         active = null
+        if (old != null && status.value == State.CONNECTED) FieldDiagnostics.event(context, Signal.LinkClosed)
         old?.close()
         status.value = State.DISCONNECTED
         sent.value = null
