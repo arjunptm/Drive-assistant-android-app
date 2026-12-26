@@ -117,6 +117,7 @@ class MainActivity : AppCompatActivity() {
                 menu.add(0, 3, 2, R.string.forget_phone)
                 if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
                     menu.add(0, 4, 3, "Maps metadata inspection (test)")
+                menu.add(0, 5, 4, "Journey diagnostics")
                 setOnMenuItemClickListener { item ->
                     when (item.itemId) {
                         1 -> SetupActivity.start(this@MainActivity)
@@ -131,6 +132,7 @@ class MainActivity : AppCompatActivity() {
                                 refreshPairUi()
                             }.show()
                         4 -> showMapsInspection()
+                        5 -> FieldDiagnostics.show(this@MainActivity)
                     }
                     true
                 }
