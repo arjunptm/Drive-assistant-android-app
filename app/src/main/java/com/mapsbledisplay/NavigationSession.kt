@@ -2,29 +2,45 @@ package com.mapsbledisplay
 
 /** Only foreground Maps navigation/service notifications with recognized guidance can own a session. */
 internal class NavigationSession {
+    companion object {
+        fun acceptsProvider(name: String?) = name == "com.google.android.apps.maps"
+    }
+
     private var key: String? = null
     private var removedKey: String? = null
-    private val instruction = Regex(
-        """^(?:\d+(?:[.,]\d+)?\s*(?:km|mi|ft|m)\s*(?:[·,:-]\s*)?)?(?:turn (?:slight |sharp )?(?:left|right)|(?:links|rechts) abbiegen|(?:links|rechts) richtung|(?:continue|head) (?:on|toward|north|south|east|west)|(?:auf .+ nach (?:nord|süd|sued|ost|west))|richtung |geradeaus|im kreisverkehr|(?:at |enter )the roundabout|make a u-turn|wenden\b)""",
-        RegexOption.IGNORE_CASE
-    )
-    private val distanceOnly = Regex("""\d+(?:[.,]\d+)?\s*(?:km|mi|ft|m)""", RegexOption.IGNORE_CASE)
+
+    sealed interface Post {
+        data class Guidance(val nav: NavData) : Post
+        object Clear : Post
+        object Ignore : Post
+    }
+
+    // Only removal waits for a repost. A changed, tracked notification can
+    // invalidate the turn immediately, even while the link is still healthy.
+    fun posted(id: String, ongoing: Boolean, category: String?, title: String?, text: String?): Post {
+        update(id, ongoing, category, title, text)?.let { return Post.Guidance(it) }
+        if (!owns(id)) return Post.Ignore
+        if (ongoing && NavParser.isStatusOnly(title, text)) removedKey = null else reset()
+        return Post.Clear
+    }
+
     fun update(id: String, ongoing: Boolean, category: String?, title: String?, text: String?): NavData? {
         if (!ongoing || (category != "navigation" && category != "service")) return null
         if (NavParser.isStatusOnly(title, text)) return null
-        val fields = listOfNotNull(title, text).map { it.trim() }.distinct()
-        val guidance = fields.singleOrNull { instruction.containsMatchIn(it) } ?: return null
-        val distance = fields.firstOrNull { distanceOnly.matches(it) }
+        val fields = listOfNotNull(title, text).map { NavParser.normalize(it) }.distinct()
+        val guidance = fields.singleOrNull { NavParser.instruction.containsMatchIn(it) } ?: return null
+        val distance = fields.firstOrNull { NavParser.distanceOnly.matches(it) }
+        if (distance != null && guidance.first().isDigit()) return null // competing distance prefixes
         val nav = if (distance != null) NavParser.parse(distance, guidance, null)
             else NavParser.parse(guidance, null, null)
-        if (nav.maneuver == "unknown" || (nav.distance.isEmpty() && nav.street.isEmpty())) return null
+        if (nav.maneuver == "unknown" || nav.distance.length + nav.maneuver.length + 2 > MAX_PAYLOAD ||
+            (nav.distance.isEmpty() && nav.street.toDisplayAscii().isBlank())) return null
         if (category == "service" && nav.distance.isEmpty()) return null
         removedKey = null
         key = id
         return nav
     }
     fun owns(id: String) = key == id
-    fun statusUpdate(id: String) { if (owns(id)) removedKey = null }
     fun removed(id: String): Boolean {
         if (!owns(id)) return false
         removedKey = id

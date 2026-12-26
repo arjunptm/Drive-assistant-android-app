@@ -6,11 +6,11 @@ import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.mapsbledisplay.NavigationSession.Post
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MapsNotificationListenerService : NotificationListenerService() {
     companion object {
-        private const val MAPS = "com.google.android.apps.maps"
         val connected = MutableStateFlow(false)
         private var bound: MapsNotificationListenerService? = null
         // Debug navigation trials must never enumerate media sessions or act on playback buttons.
@@ -39,7 +39,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null || sbn.packageName != MAPS) return
+        if (sbn == null || !NavigationSession.acceptsProvider(sbn.packageName)) return
         try { probe?.sample(sbn) } catch (_: RuntimeException) { probe?.stop() }
         processPosted(sbn)
     }
@@ -51,24 +51,19 @@ class MapsNotificationListenerService : NotificationListenerService() {
         val title = note.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = (note.extras.getCharSequence(Notification.EXTRA_TEXT)
             ?: note.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))?.toString()
-        val nav = session.update(sbn.key, sbn.isOngoing, note.category, title, text)
-        if (nav != null) {
-            handler.removeCallbacks(end)
-            BleManager.send(nav)
-        } else if (session.owns(sbn.key) && sbn.isOngoing && NavParser.isStatusOnly(title, text)) {
-            session.statusUpdate(sbn.key)
-            handler.removeCallbacks(end)
-            BleManager.sendRaw("end||")
-        } else if (session.owns(sbn.key)) {
-            handler.removeCallbacks(end)
-            session.reset()
-            BleManager.sendRaw("end||")
+        val post = session.posted(sbn.key, sbn.isOngoing, note.category, title, text)
+        if (post != Post.Ignore) handler.removeCallbacks(end)
+        when (post) {
+            is Post.Guidance -> BleManager.send(post.nav)
+            Post.Clear -> BleManager.sendRaw("end||")
+            Post.Ignore -> Unit
         }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        if (sbn?.packageName == MAPS) probe?.removal()
-        if (sbn?.packageName == MAPS && session.removed(sbn.key)) {
+        if (sbn == null || !NavigationSession.acceptsProvider(sbn.packageName)) return
+        probe?.removal()
+        if (session.removed(sbn.key)) {
             handler.removeCallbacks(end)
             handler.postDelayed(end, 15000)
         }
@@ -78,7 +73,8 @@ class MapsNotificationListenerService : NotificationListenerService() {
         clear()
         if (!connected.value || BleManager.state.value != BleManager.State.CONNECTED) return
         try {
-            activeNotifications?.filter { it.packageName == MAPS }?.sortedBy { it.postTime }?.forEach(::processPosted)
+            activeNotifications?.filter { NavigationSession.acceptsProvider(it.packageName) }
+                ?.sortedBy { it.postTime }?.forEach(::processPosted)
             if (mediaAllowed) MediaWatcher.start(this)
         } catch (_: SecurityException) { releaseAccess() }
     }
@@ -88,7 +84,8 @@ class MapsNotificationListenerService : NotificationListenerService() {
         probe = MapsMetadataProbe(this)
         handler.postDelayed(expireProbe, 120000)
         try {
-            activeNotifications?.filter { it.packageName == MAPS }?.forEach { probe?.sample(it, existing = true) }
+            activeNotifications?.filter { NavigationSession.acceptsProvider(it.packageName) }
+                ?.forEach { probe?.sample(it, existing = true) }
         } catch (_: RuntimeException) {
             handler.removeCallbacks(expireProbe)
             probe = null
