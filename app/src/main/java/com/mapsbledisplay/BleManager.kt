@@ -285,7 +285,7 @@ object BleManager {
 
     fun send(nav: NavData) = sendRaw(nav.toPayload(), personal = true)
     fun sendRaw(payload: String, personal: Boolean = false) {
-        write(byteArrayOf(78) + payload.take(192).toByteArray(Charsets.US_ASCII), payload, personal)
+        write(navigationFrame(payload), payload, personal)
     }
     fun sendMedia(payload: String) =
         write(byteArrayOf(77) + payload.take(192).toByteArray(Charsets.US_ASCII), personal = true)

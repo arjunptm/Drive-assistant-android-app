@@ -19,8 +19,17 @@ data class NavData(
      * Distanz und Strasse werden ASCII-gesaeubert, weil der Display-Font des
      * ESP32 nur ASCII kann (Maps nutzt z.B. U+202F zwischen Zahl und "m").
      */
-    fun toPayload(): String =
-        "$maneuver|${distance.toDisplayAscii()}|${street.toDisplayAscii().replace('|', '/')}"
+    fun toPayload(): String {
+        val prefix = "$maneuver|${distance.toDisplayAscii()}|"
+        val ascii = street.toDisplayAscii().replace('|', '/')
+        val available = MAX_PAYLOAD - prefix.length
+        if (ascii.length <= available) return prefix + ascii
+        // Bound after transliteration. Keep both ends (exit and route suffix)
+        // visible, and mark the omission instead of silently chopping the tail.
+        if (available < 5) return prefix.take(MAX_PAYLOAD)
+        val tail = available / 3
+        return prefix + ascii.take(available - tail - 3) + "..." + ascii.takeLast(tail)
+    }
 
     fun isEmpty(): Boolean =
         maneuver.isBlank() && distance.isBlank() && street.isBlank()
