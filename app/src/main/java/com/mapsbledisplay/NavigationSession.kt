@@ -41,6 +41,12 @@ internal class NavigationSession {
         return nav
     }
     fun owns(id: String) = key == id
+    // Only for an already owned post validated by GuidanceFields.
+    fun neutralExit(distance: String, instruction: String): Post {
+        check(key != null)
+        removedKey = null
+        return Post.Guidance(NavData("unknown", distance, instruction))
+    }
     fun removed(id: String): Boolean {
         if (!owns(id)) return false
         removedKey = id
