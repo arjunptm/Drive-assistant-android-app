@@ -51,6 +51,16 @@ internal class GuidanceFields(
         if (malformed || conflict || status != null) {
             return session.posted(key, ongoing, category, status?.takeIf { NavParser.isStatusOnly(it, null) }, null)
         }
+        if (distance != null && distance == title?.let(NavParser::normalize)) {
+            val current = body?.let(NavParser::normalize).orEmpty()
+            RouteLanguage.rewrite(current)?.let {
+                return session.posted(key,ongoing,category,distance,it)
+            }
+            if (ongoing && category == "navigation" && session.owns(key) && exitDistance.matches(distance) &&
+                expanded.all { it == current || it == distance || it.isEmpty() }) {
+                RouteLanguage.neutral(current)?.let { return session.neutralExit(distance,it) }
+            }
+        }
         if (newStraight) {
             fun adapt(field: String?): String? = field?.let { raw ->
                 val match = straight.matchEntire(NavParser.normalize(raw)) ?: return@let raw
@@ -82,7 +92,8 @@ internal class GuidanceFields(
         private val summaryPattern = Regex("""^(?:eta\b|\d+\s*(?:min(?:utes?)?|hrs?|hours?)\b)|\b(?:remaining|time left|distance left)\b""", RegexOption.IGNORE_CASE)
         private val multiple = Regex("""\b(?:then|after that|and (?:turn|keep|merge|take|continue))\b|[\r\n]""", RegexOption.IGNORE_CASE)
         private fun explicit(value: String) = NavParser.instruction.containsMatchIn(value) ||
-            straight.matches(value) || exit.matches(value)
+            straight.matches(value) || exit.matches(value) || RouteLanguage.rewrite(value) != null ||
+                RouteLanguage.neutral(value) != null
 
         fun shape(value: String?): Shape {
             if (value == null) return Shape.Absent
