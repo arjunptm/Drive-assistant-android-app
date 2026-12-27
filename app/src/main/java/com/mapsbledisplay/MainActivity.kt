@@ -64,6 +64,9 @@ class MainActivity : AppCompatActivity() {
         armAutoConnect()
     }
 
+    private val discovery = DiscoveryMenu(this)
+    private val routes = RouteMenu(this)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -110,6 +113,7 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.test_sent))
         }
 
+        routes.bind(binding.controlled)
         binding.btnMenu.setOnClickListener { view ->
             androidx.appcompat.widget.PopupMenu(this, view).apply {
                 menu.add(0, 1, 0, R.string.menu_setup)
@@ -118,6 +122,7 @@ class MainActivity : AppCompatActivity() {
                 if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
                     menu.add(0, 4, 3, "Maps metadata inspection (test)")
                 menu.add(0, 5, 4, "Journey diagnostics")
+                menu.add(0, 6, 5, "Icon discovery")
                 setOnMenuItemClickListener { item ->
                     when (item.itemId) {
                         1 -> SetupActivity.start(this@MainActivity)
@@ -126,6 +131,8 @@ class MainActivity : AppCompatActivity() {
                             .setMessage(R.string.forget_instructions)
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(R.string.forget_phone) { _, _ ->
+                                IconDiscovery.setEnabled(applicationContext, false)
+                                ControlledCapture.stop(interrupted = true)
                                 if (!CompanionPairing.forget(this@MainActivity)) {
                                     toast(getString(R.string.forget_failed))
                                 }
@@ -133,6 +140,7 @@ class MainActivity : AppCompatActivity() {
                             }.show()
                         4 -> showMapsInspection()
                         5 -> FieldDiagnostics.show(this@MainActivity)
+                        6 -> discovery.show()
                     }
                     true
                 }

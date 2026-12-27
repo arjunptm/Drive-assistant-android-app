@@ -1,4 +1,5 @@
 <resources>
+    <string name="route_recording">Navigation tests · Start or export</string>
     <string name="app_name">Drive Assistant</string>
     <string name="listener_label">Drive Assistant – navigation reader</string>
 
@@ -8,7 +9,7 @@
     <string name="step3">3. Start Google Maps navigation</string>
 
     <string name="btn_notif_access">Open notification access</string>
-    <string name="notif_privacy_hint">Note: Android will show a general warning about notification access. This app only processes Google Maps notifications and your music status – everything else is discarded immediately. The app has no internet permission and therefore cannot pass anything on.</string>
+    <string name="notif_privacy_hint">The companion reads Google Maps guidance and supported music status for the display. Optional tests save navigation data privately. You can export copies to local storage. No internet permission.</string>
     <string name="notif_granted">Access granted, service running</string>
     <string name="notif_granted_not_bound">Access granted, the service is being restarted… If this message stays, allow autostart or switch access off and on again (see Help)</string>
     <string name="autostart_denied">Autostart is not allowed – without it your phone stops the app in the background and the display stays empty. If the switch for Drive Assistant already shows on: switch it off and on again.</string>
@@ -123,7 +124,7 @@
     <string name="keepalive_channel">Background service</string>
     <string name="keepalive_title">Drive Assistant active</string>
     <string name="notif_connecting">Connecting…</string>
-    <string name="notif_connected">Connected – waiting for Google Maps navigation</string>
+    <string name="notif_connected">Display connected via Bluetooth</string>
     <string name="notif_waiting">Connection lost – reconnects automatically</string>
 
     <string name="perm_denied">Bluetooth permission denied</string>

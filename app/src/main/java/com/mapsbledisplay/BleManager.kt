@@ -28,7 +28,8 @@ object BleManager {
     val lastSent = sent.asStateFlow()
     private lateinit var context: Context
     private val main = Handler(Looper.getMainLooper())
-    private data class Update(val frame: ByteArray, val display: String?, val personal: Boolean)
+    private data class Update(val frame: ByteArray, val display: String?, val personal: Boolean,
+                              val ref: ControlledCapture.Ref?)
     @Volatile private var active: Link? = null
     private val manager get() = context.getSystemService(BluetoothManager::class.java)
 
@@ -128,6 +129,7 @@ object BleManager {
             ready = true
             status.value = State.CONNECTED
             FieldDiagnostics.event(context, Signal.LinkReady)
+            ControlledCapture.lifecycle("linkUp")
             PairingTrace.event(context, "bonded GATT ready")
             if (enrolling) BackgroundScan.start(context)
             CompanionPairing.ensureObserving(context)
@@ -166,8 +168,10 @@ object BleManager {
             }
             override fun onCharacteristicWrite(g: BluetoothGatt, ch: BluetoothGattCharacteristic, result: Int) {
                 runStep("write") {
-                    if (g === client && ch === data && result != 0 && writing?.display != null)
+                    if (g === client && ch === data && result != 0 && writing?.display != null) {
+                        ControlledCapture.delivery("writeError", writing?.ref)
                         FieldDiagnostics.event(context, Signal.NavWriteError)
+                    }
                     check(g === client && ch === data && result == 0)
                     operation++
                     if (!ready) {
@@ -175,6 +179,7 @@ object BleManager {
                     } else {
                         val update = checkNotNull(writing)
                         writing = null
+                        ControlledCapture.delivery("ack", update.ref)
                         if (update.display != null) FieldDiagnostics.event(context,
                             if (update.display == "end||") Signal.ClearAck else Signal.GuidanceAck)
                         if (update.display != null) sent.value = update.display.takeUnless { it == "end||" }
@@ -248,7 +253,11 @@ object BleManager {
             if (!ready) return
             if (update.display != null && pending.containsKey(update.frame[0]))
                 FieldDiagnostics.event(context, Signal.ReplacedPending)
+            ControlledCapture.delivery("replaced", pending[update.frame[0]]?.ref)
             pending[update.frame[0]] = update
+            ControlledCapture.delivery("queued", update.ref)
+            if (update.display != null) FieldDiagnostics.event(context,
+                if (update.display == "end||") Signal.ClearQueued else Signal.GuidanceQueued)
             drain()
         }
 
@@ -256,7 +265,10 @@ object BleManager {
             if (writing != null) return
             while (pending.isNotEmpty()) {
                 val update = pending.remove(pending.keys.first()) ?: continue
-                if (update.personal && !MapsNotificationListenerService.connected.value) continue
+                if (update.personal && !MapsNotificationListenerService.connected.value) {
+                    ControlledCapture.delivery("cancelled", update.ref)
+                    continue
+                }
                 check(owned())
                 writing = update
                 transmit(update.frame)
@@ -265,6 +277,8 @@ object BleManager {
         }
 
         fun close() {
+            pending.values.forEach { ControlledCapture.delivery("cancelled", it.ref) }
+            ControlledCapture.delivery("cancelled", writing?.ref)
             pending.clear()
             writing = null
             if (registered) runCatching { context.unregisterReceiver(bonds) }
@@ -279,21 +293,26 @@ object BleManager {
         val old = active
         active = null
         if (old != null && status.value == State.CONNECTED) FieldDiagnostics.event(context, Signal.LinkClosed)
+        if (old != null && status.value == State.CONNECTED) ControlledCapture.lifecycle("linkDown")
         old?.close()
         status.value = State.DISCONNECTED
         sent.value = null
         MapsNotificationListenerService.clearSession()
     }
 
-    private fun write(frame: ByteArray, displayed: String? = null, personal: Boolean = false) {
-        val link = active ?: return
-        if (status.value != State.CONNECTED) return
-        main.post { link.runStep("send") { enqueue(Update(frame, displayed, personal)) } }
+    private fun write(frame: ByteArray, displayed: String? = null, personal: Boolean = false,
+                      ref: ControlledCapture.Ref? = null) {
+        val link = active
+        if (link == null || status.value != State.CONNECTED) return ControlledCapture.delivery("cancelled",ref)
+        main.post {
+            if (link !== active) ControlledCapture.delivery("cancelled",ref)
+            else link.runStep("send") { enqueue(Update(frame, displayed, personal, ref)) }
+        }
     }
 
-    fun send(nav: NavData) = sendRaw(nav.toPayload(), personal = true)
-    fun sendRaw(payload: String, personal: Boolean = false) {
-        write(navigationFrame(payload), payload, personal)
+    internal fun send(nav: NavData, ref: ControlledCapture.Ref? = null) = sendRaw(nav.toPayload(), true, ref)
+    internal fun sendRaw(payload: String, personal: Boolean = false, ref: ControlledCapture.Ref? = null) {
+        write(navigationFrame(payload), payload, personal, ref)
     }
     fun sendMedia(payload: String) =
         write(byteArrayOf(77) + payload.take(192).toByteArray(Charsets.US_ASCII), personal = true)

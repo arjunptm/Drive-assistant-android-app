@@ -64,7 +64,7 @@ internal class MapsMetadataProbe(private val context: Context) {
         if (NavParser.isStatusOnly(title, text)) statusOnly++
         // Exercise the actual conservative classifier without changing the live session.
         if (NavigationSession().update("probe", sbn.isOngoing, note.category, title, text) != null) recognized++
-        inspectIcon(note)
+        if (sbn.isOngoing && note.category in setOf("navigation", "service")) inspectIcon(note)
         if (samples + removed >= MAX_EVENTS) stop()
     }
 
@@ -79,6 +79,7 @@ internal class MapsMetadataProbe(private val context: Context) {
         iconPresent++
         val type = if (Build.VERSION.SDK_INT >= 28) icon.type else 0
         icons[type] = (icons[type] ?: 0) + 1
+        if (Build.VERSION.SDK_INT < 28 || type != android.graphics.drawable.Icon.TYPE_BITMAP) return
         try {
             val drawable = icon.loadDrawable(context) ?: return
             val bitmap = Bitmap.createBitmap(ICON_SIZE, ICON_SIZE, Bitmap.Config.ARGB_8888)

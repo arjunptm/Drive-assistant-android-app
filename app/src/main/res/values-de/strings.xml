@@ -8,7 +8,7 @@
     <string name="step3">3. Google Maps Navigation starten</string>
 
     <string name="btn_notif_access">Benachrichtigungszugriff öffnen</string>
-    <string name="notif_privacy_hint">Hinweis: Android zeigt gleich eine allgemeine Warnung zum Benachrichtigungszugriff. Diese App verarbeitet ausschließlich Google-Maps-Benachrichtigungen und den Musik-Status – alles andere wird sofort verworfen. Die App hat keine Internet-Berechtigung und kann daher nichts weitergeben.</string>
+    <string name="notif_privacy_hint">Die App liest Google-Maps-Navigation und unterstützten Musikstatus für die Anzeige. Optionale Tests speichern Navigationsdaten privat. Lokaler Export ist möglich. Keine Internetberechtigung.</string>
     <string name="notif_granted">Zugriff erteilt, Dienst läuft</string>
     <string name="notif_granted_not_bound">Zugriff erteilt, Dienst wird neu gestartet… Bleibt diese Meldung, Autostart erlauben oder den Zugriff einmal aus- und wieder einschalten (siehe Hilfe)</string>
     <string name="autostart_denied">Autostart ist nicht erlaubt – ohne ihn beendet dein Handy die App im Hintergrund und die Anzeige bleibt leer. Steht der Schalter für Drive Assistant schon auf an: einmal aus- und wieder einschalten.</string>
@@ -123,7 +123,7 @@
     <string name="keepalive_channel">Hintergrunddienst</string>
     <string name="keepalive_title">Drive Assistant aktiv</string>
     <string name="notif_connecting">Verbinde…</string>
-    <string name="notif_connected">Verbunden – wartet auf Google-Maps-Navigation</string>
+    <string name="notif_connected">Anzeige über Bluetooth verbunden</string>
     <string name="notif_waiting">Verbindung verloren – verbindet automatisch neu</string>
 
     <string name="perm_denied">Bluetooth-Berechtigung verweigert</string>
