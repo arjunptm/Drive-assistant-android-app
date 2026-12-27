@@ -249,6 +249,8 @@ object BleManager {
             if (update.display != null && pending.containsKey(update.frame[0]))
                 FieldDiagnostics.event(context, Signal.ReplacedPending)
             pending[update.frame[0]] = update
+            if (update.display != null) FieldDiagnostics.event(context,
+                if (update.display == "end||") Signal.ClearQueued else Signal.GuidanceQueued)
             drain()
         }
 

@@ -123,7 +123,7 @@
     <string name="keepalive_channel">Background service</string>
     <string name="keepalive_title">Drive Assistant active</string>
     <string name="notif_connecting">Connecting…</string>
-    <string name="notif_connected">Connected – waiting for Google Maps navigation</string>
+    <string name="notif_connected">Display connected via Bluetooth</string>
     <string name="notif_waiting">Connection lost – reconnects automatically</string>
 
     <string name="perm_denied">Bluetooth permission denied</string>
