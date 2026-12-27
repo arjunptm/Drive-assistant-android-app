@@ -65,6 +65,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val discovery = DiscoveryMenu(this)
+    private val routes = RouteMenu(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,6 +113,7 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.test_sent))
         }
 
+        routes.bind(binding.controlled)
         binding.btnMenu.setOnClickListener { view ->
             androidx.appcompat.widget.PopupMenu(this, view).apply {
                 menu.add(0, 1, 0, R.string.menu_setup)
@@ -130,6 +132,7 @@ class MainActivity : AppCompatActivity() {
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(R.string.forget_phone) { _, _ ->
                                 IconDiscovery.setEnabled(applicationContext, false)
+                                ControlledCapture.stop(interrupted = true)
                                 if (!CompanionPairing.forget(this@MainActivity)) {
                                     toast(getString(R.string.forget_failed))
                                 }

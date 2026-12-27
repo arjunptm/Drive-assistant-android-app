@@ -36,7 +36,10 @@ class MapsNotificationListenerService : NotificationListenerService() {
     }
     private val end = Runnable {
         removalPending = false
-        if (session.finishRemoval()) { count(Signal.RemovalExpired); BleManager.sendRaw("end||") }
+        if (session.finishRemoval()) {
+            count(Signal.RemovalExpired)
+            BleManager.sendRaw("end||", ref = ControlledCapture.expiry())
+        }
     }
     private fun clear() { cancelRemoval(); session.reset() }
 
@@ -63,7 +66,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
         val survey = FieldDiagnostics.active(this)
         if (!online) {
             count(Signal.OfflineSkip)
-            if (!survey) return
+            if (!survey && !ControlledCapture.active) return
         }
         val note = sbn.notification
         val eligible = sbn.isOngoing && (note.category == "navigation" || note.category == "service")
@@ -73,9 +76,12 @@ class MapsNotificationListenerService : NotificationListenerService() {
         } catch (_: RuntimeException) { GuidanceFields(null, null, malformed = true) }
         val post = if (online) fields.post(session, sbn.key, sbn.isOngoing, note.category) else null
         if (post != null && post != Post.Ignore) cancelRemoval()
+        val ref = try {
+            ControlledCapture.post(sbn, fields, post, tracked, session.owns(sbn.key))
+        } catch (_: Exception) { ControlledCapture.lifecycle("error"); null }
         when (post) {
-            is Post.Guidance -> BleManager.send(post.nav)
-            Post.Clear -> BleManager.sendRaw("end||")
+            is Post.Guidance -> BleManager.send(post.nav, ref)
+            Post.Clear -> BleManager.sendRaw("end||", ref = ref)
             Post.Ignore, null -> Unit
         }
         if (survey) FieldDiagnostics.decision(this, sbn.key, note.category, sbn.isOngoing, tracked, fields, post) {
@@ -86,7 +92,9 @@ class MapsNotificationListenerService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn == null || !NavigationSession.acceptsProvider(sbn.packageName)) return
         probe?.removal()
-        if (session.removed(sbn.key)) {
+        val scheduled = session.removed(sbn.key)
+        ControlledCapture.remove(sbn.key, scheduled)
+        if (scheduled) {
             cancelRemoval()
             removalPending = true
             count(Signal.RemovalScheduled)
@@ -99,6 +107,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
         if (!connected.value || BleManager.state.value != BleManager.State.CONNECTED) return
         try {
             count(Signal.Refresh)
+            ControlledCapture.lifecycle("refresh")
             activeNotifications?.filter { NavigationSession.acceptsProvider(it.packageName) }
                 ?.sortedBy { it.postTime }?.forEach(::processPosted)
             if (mediaAllowed) MediaWatcher.start(this)
@@ -128,6 +137,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
     }
     override fun onListenerConnected() {
         count(Signal.ListenerUp)
+        ControlledCapture.lifecycle("listenerUp")
         bound = this
         connected.value = true
         BackgroundScan.ensure(this)
@@ -141,6 +151,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
         probe = null
         clear()
         count(Signal.ListenerDown)
+        ControlledCapture.lifecycle("listenerDown")
         bound = null
         connected.value = false
         BleManager.disconnect()

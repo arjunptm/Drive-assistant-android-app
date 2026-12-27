@@ -70,3 +70,23 @@ The exact Maps provider, ongoing navigation/service category, distance title and
 Only a narrow upright solid arrow silhouette with single black or white ink, centered shaft and widening tip from a navigation bitmap can save automatically. This heuristic can miss valid arrows and cannot guarantee privacy. Other simple shapes including most turns, resource candidates and service posts require confirmation from the eight-entry memory queue. Complex or opaque imagery is rejected. Journey inspection alone can count eligibility without retaining images.
 
 One private atomic record per exact decoded pixel ID. Counts cap at one million and flush every 32 encounters, on opening the summary, disabling or exporting. Full collections stop accepting new samples. Corrupt records are excluded and block additions until cleared. Archive v1 uses a sorted manifest.json with version and samples, icons/<id>.png and diagnostics.txt. Fields are id (SHA-256 of big-endian 32-bit width and height then straight RGBA, fully transparent pixels zeroed), source, kind, width, height, alpha, rendered, count and review. At most 64 samples, 128 KiB per PNG, 4 MiB total PNGs, 240 KiB report. No graphic is used to produce a maneuver or sent over BLE.
+
+## Controlled navigation research
+
+This extension supersedes the unsigned-only checkpoint in [Preview 03](#preview-03). Version 0.23-preview03 (7) has a separately signed personal candidate. The earlier version 7 was never installed. No installation is implied. The [central test guide](https://github.com/arjunptm/smart-keychain/tree/AI-preview03-discovery/docs/navigation-testing) contains the planned routes, privacy boundary and v2 format.
+
+### Operation while parked
+
+Open **Navigation tests · Start or export** on the main screen. Select **01A**, **01B** or **Custom test**, then **Start recording** before starting Maps. Check that the listener is available and the button shows recording. No need to enable Journey diagnostics or Icon discovery. Leave those independent switches off to avoid duplicate work. The listener can observe with the watch disconnected. Watch delivery still requires the existing trusted connection.
+
+Keep a single recording through intermediate arrivals. When parked at the end press **Stop**. Select the saved session and **Export ZIP**. Use a folder in internal storage through the system picker. Cloud and separate Downloads authorities are rejected. On picker interruption, return to **Saved tests and export** and retry to a fresh file. Check the copy before explicitly deleting any saved test. Deletion does not affect exported copies.
+
+The test records actual navigation details and associated images including labels and numbers. Treat the entire archive as private. It has no password protection. Do not upload archives or reuse raw recordings as public fixtures. An automatic image filter cannot reliably distinguish all photography. Do not start this mode for everyday navigation.
+
+### Implementation and tests
+
+ControlledCapture assigns event order and session-local references before dispatch to a single writer. Live navigation proceeds independently. RouteJournal appends newline-terminated JSON and saves one PNG per exact decoded digest. A process restart never resumes the test. Review interrupted sessions for gaps. The recorder has no two-hour expiry. The previous v1 storage, queue and icon eligibility rules apply only to ordinary discovery. The package query is restricted to Maps for resource lookup. No new permission was added.
+
+RouteLanguage recognizes explicit distance-paired traffic circle and lane commands. Circle ordinals stay in the text with a generic circle symbol. A lane selection alone does not determine turn geometry. Explicit named and numbered exit forms can use neutral information on an already tracked navigation key. Bare roads, unsupported departures and competing commands still cannot supply a direction. No inferred bitmap directions or protocol changes.
+
+Run both JVM suites and release vital lint from the established unsigned build. Include RouteTest and ControlledGraphicsTest. The central tools/controlled replay uses these compiled release classes. Synthetic replay cannot verify Android resources, actual notification contents, lifecycle or the physical display. Preserve existing enrollment and require separate deployment approval.
