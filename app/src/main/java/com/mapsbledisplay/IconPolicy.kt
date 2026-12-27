@@ -30,7 +30,7 @@ internal object IconPolicy {
     fun sized(w: Int, h: Int) = w in 16..256 && h in 16..256 && w <= h * 2 && h <= w * 2
 
     private fun rgba(w: Int, h: Int, pixels: IntArray): ByteArray {
-        require(sized(w, h) && pixels.size == w * h)
+        require(w in 1..1024 && h in 1..1024 && pixels.size == w * h)
         val bytes = ByteBuffer.allocate(pixels.size * 4)
         for (p in pixels) bytes.putInt(if (p ushr 24 == 0) 0 else Integer.rotateLeft(p, 8))
         return bytes.array()
