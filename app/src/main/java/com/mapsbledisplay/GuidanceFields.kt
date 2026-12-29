@@ -34,6 +34,12 @@ internal class GuidanceFields(
     val newStraight = primary.any { straight.matches(it) }
     val hasCommand = primary.any(::explicit)
 
+    // Retain the old post() implementation for side-by-side release replay.
+    private val current by lazy(LazyThreadSafetyMode.NONE) { CurrentInstruction.read(this) }
+    fun reason04() = current.reason
+    fun post04(session: NavigationSession, key: String, ongoing: Boolean, category: String?): Post =
+        session.current(key, ongoing, category, current.nav, status != null && NavParser.isStatusOnly(status, null))
+
     fun baseline(ongoing: Boolean, category: String?): Boolean =
         NavigationSession().update("probe", ongoing, category, title, body) != null
 
