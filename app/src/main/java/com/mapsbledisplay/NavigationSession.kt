@@ -40,7 +40,23 @@ internal class NavigationSession {
         key = id
         return nav
     }
+    fun tracking() = key != null
     fun owns(id: String) = key == id
+
+    // A complete replacement, even if the new command has no street or countdown.
+    // Ownership selects which invalidations matter. No prior fields are retained.
+    fun current(id: String, ongoing: Boolean, category: String?, nav: NavData?, transient: Boolean): Post {
+        val eligible = category == "navigation" ||
+            (category == "service" && nav != null && nav.distance.isNotEmpty())
+        if (ongoing && eligible && nav != null) {
+            key = id
+            removedKey = null
+            return Post.Guidance(nav)
+        }
+        if (!owns(id)) return Post.Ignore
+        if (ongoing && eligible && transient) removedKey = null else reset()
+        return Post.Clear
+    }
     // Only for an already owned post validated by GuidanceFields.
     fun neutralExit(distance: String, instruction: String): Post {
         check(key != null)

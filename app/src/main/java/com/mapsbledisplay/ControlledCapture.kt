@@ -119,6 +119,16 @@ internal object ControlledCapture {
         if (ref != null && r.journal.dir.name == ref.session) record(r, type) { it.put("ref", ref.seq) }
     }
 
+    fun artwork(ref: Ref?, snapshot: ArtStream.Snapshot?, outcome: String) {
+        val r = run ?: return
+        if (ref == null || r.journal.dir.name != ref.session) return
+        record(r, "art") { row ->
+            row.put("ref", ref.seq).put("outcome", outcome)
+                .put("revision", snapshot?.revision).put("asset", snapshot?.id)
+                .put("source", if ((snapshot?.id ?: 0) != 0) "smallPair" else "none")
+        }
+    }
+
     fun remove(key: String, scheduled: Boolean) {
         val r = run ?: return
         val local = r.keys[key] ?: return
@@ -154,7 +164,7 @@ internal object ControlledCapture {
         val n = sbn.notification
         val ongoing = sbn.isOngoing
         val known = sbn.key in r.keys
-        val relevant = RouteLanguage.eligible(ongoing, n.category, f, known, ControlledFields.hasExit(n))
+        val relevant = live is Post.Guidance || RouteLanguage.eligible(ongoing, n.category, f, known, ControlledFields.hasExit(n))
         if (!relevant && !known && !tracked) return null
         val key = r.keys.getOrPut(sbn.key) { r.keys.size + 1 }
         val cat = when (n.category) { "navigation","service" -> n.category; else -> "other" }
@@ -164,27 +174,22 @@ internal object ControlledCapture {
         if (base != Post.Ignore) r.baselineDeadline = Long.MAX_VALUE
         val reason = when {
             !relevant -> "eligibility"
-            f.malformed -> "malformed"
-            f.status != null -> "status"
-            f.conflict -> "conflict"
-            f.expandedOnly -> "expanded"
-            f.possibleStreet -> "street"
-            f.hasCommand -> "command"
-            else -> "unsupported"
+            else -> f.reason04()
         }
         val full = relevant && r.images.get() < 12 && r.queued.get() < 512 && !r.limited
         val note = if (full) n else null
         if (full) r.images.incrementAndGet()
         val title = if (relevant) f.title?.takeUnless(RouteLanguage::sensitive) else null
         val text = if (relevant) f.text?.takeUnless(RouteLanguage::sensitive) else null
+        val budget = if (BleManager.artEnabled) 184 else MAX_PAYLOAD
         val payload = when (live) {
             Post.Clear -> "end||"
-            is Post.Guidance -> live.nav.toPayload()
+            is Post.Guidance -> live.nav.toPayload(budget)
             else -> null
         }
         val result = record(r,"post") { row ->
             try {
-                row.put("key",key).put("category",cat).put("ongoing",ongoing)
+                row.put("parser",4).put("budget",budget).put("key",key).put("category",cat).put("ongoing",ongoing)
                     .put("online",live != null).put("tracked",tracked).put("ownedAfter",ownsAfter)
                     .put("baseline",decision(base)).put("decision",decision(live))
                     .put("baselinePayload",(base as? Post.Guidance)?.nav?.toPayload()?.takeUnless(RouteLanguage::sensitive))

@@ -17,6 +17,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
             get() = connected.value && bound?.let {
                 BuildConfig.MUSIC_TRIAL || it.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
             } == true
+        fun testAvailable() = connected.value && bound?.session?.tracking() == false
         fun refreshActive() { bound?.refresh() }
         fun clearSession() { bound?.clear(); MediaWatcher.stop() }
         fun startMetadataInspection(): Boolean = bound?.beginInspection() ?: false
@@ -50,6 +51,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null || !NavigationSession.acceptsProvider(sbn.packageName)) return
+        ParkedCheck.stop()
         try { probe?.sample(sbn) } catch (_: RuntimeException) { probe?.stop() }
         count(Signal.MapsPost)
         processPosted(sbn)
@@ -74,13 +76,16 @@ class MapsNotificationListenerService : NotificationListenerService() {
         val fields = if (!eligible) GuidanceFields(null, null) else try {
             NotificationReader.fields(note, survey)
         } catch (_: RuntimeException) { GuidanceFields(null, null, malformed = true) }
-        val post = if (online) fields.post(session, sbn.key, sbn.isOngoing, note.category) else null
+        val post = if (online) fields.post04(session, sbn.key, sbn.isOngoing, note.category) else null
         if (post != null && post != Post.Ignore) cancelRemoval()
         val ref = try {
             ControlledCapture.post(sbn, fields, post, tracked, session.owns(sbn.key))
         } catch (_: Exception) { ControlledCapture.lifecycle("error"); null }
         when (post) {
-            is Post.Guidance -> BleManager.send(post.nav, ref)
+            is Post.Guidance -> {
+                val art = if (BleManager.artEnabled) MapsArt.read(this, note) else null
+                BleManager.send(post.nav, ref, art)
+            }
             Post.Clear -> BleManager.sendRaw("end||", ref = ref)
             Post.Ignore, null -> Unit
         }
@@ -98,12 +103,16 @@ class MapsNotificationListenerService : NotificationListenerService() {
             cancelRemoval()
             removalPending = true
             count(Signal.RemovalScheduled)
-            handler.postDelayed(end, 15000)
+            // V4 revokes an owned removal immediately. A repost must stand on its own.
+            end.run()
         }
     }
 
     private fun refresh() {
+        ParkedCheck.stop()
+        val hadGuidance = session.tracking()
         clear()
+        if (hadGuidance) BleManager.sendRaw("end||")
         if (!connected.value || BleManager.state.value != BleManager.State.CONNECTED) return
         try {
             count(Signal.Refresh)
