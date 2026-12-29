@@ -67,6 +67,11 @@ class MainActivity : AppCompatActivity() {
     private val discovery = DiscoveryMenu(this)
     private val routes = RouteMenu(this)
 
+    override fun onStop() {
+        ParkedCheck.stop()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)

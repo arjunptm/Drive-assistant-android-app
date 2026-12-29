@@ -56,8 +56,12 @@ internal class RouteMenu(private val a: MainActivity) {
                 ControlledCapture.stop { a.lifecycleScope.launch { saved() } }
             } else {
                 AlertDialog.Builder(a).setTitle("Navigation tests · parked only")
-                    .setItems(arrayOf("Route 01A · Spring Hill", "Route 01B · Park West", "Custom test", "Saved tests and export")) { _, i ->
-                        if (i == 3) saved() else start(listOf("01A","01B","custom")[i])
+                    .setItems(arrayOf("Route 01A · Spring Hill", "Route 01B · Park West", "Custom test", "Saved tests and export", "Parked rehearsal")) { _, i ->
+                        when (i) {
+                            4 -> ParkedCheck.offer(a)
+                            3 -> saved()
+                            else -> start(listOf("01A","01B","custom")[i])
+                        }
                     }.show()
             }
         }

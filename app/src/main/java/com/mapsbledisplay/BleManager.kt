@@ -29,8 +29,10 @@ object BleManager {
     private lateinit var context: Context
     private val main = Handler(Looper.getMainLooper())
     private data class Update(val frame: ByteArray, val display: String?, val personal: Boolean,
-                              val ref: ControlledCapture.Ref?)
+                              val ref: ControlledCapture.Ref?, val image: ByteArray? = null,
+                              val part: ArtStream.Part? = null)
     @Volatile private var active: Link? = null
+    internal val artEnabled get() = active?.art?.enabled == true
     private val manager get() = context.getSystemService(BluetoothManager::class.java)
 
     fun init(ctx: Context) { context = ctx.applicationContext }
@@ -69,6 +71,11 @@ object BleManager {
         private val pending = linkedMapOf<Byte, Update>()
         private var writing: Update? = null
         private var operation = 0
+        val art = ArtStream()
+        private var snapshot: ArtStream.Snapshot? = null
+        private var currentRef: ControlledCapture.Ref? = null
+
+        private fun artEvent(outcome: String) = ControlledCapture.artwork(currentRef, snapshot, outcome)
 
         fun owned() = CompanionPairing.matches(context, device.address) &&
             device.bondState == BluetoothDevice.BOND_BONDED
@@ -168,6 +175,7 @@ object BleManager {
             }
             override fun onCharacteristicWrite(g: BluetoothGatt, ch: BluetoothGattCharacteristic, result: Int) {
                 runStep("write") {
+                    if (result != 0 && writing?.part != null) artEvent("failure")
                     if (g === client && ch === data && result != 0 && writing?.display != null) {
                         ControlledCapture.delivery("writeError", writing?.ref)
                         FieldDiagnostics.event(context, Signal.NavWriteError)
@@ -179,6 +187,7 @@ object BleManager {
                     } else {
                         val update = checkNotNull(writing)
                         writing = null
+                        update.part?.let { if (art.acknowledged(it)) artEvent("complete") }
                         ControlledCapture.delivery("ack", update.ref)
                         if (update.display != null) FieldDiagnostics.event(context,
                             if (update.display == "end||") Signal.ClearAck else Signal.GuidanceAck)
@@ -196,7 +205,16 @@ object BleManager {
             }
             override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) {
                 runStep("control") {
-                    if (g !== client || ch !== controls || !ready || !owned()) return@runStep
+                    if (g !== client || ch !== controls || device.bondState != BluetoothDevice.BOND_BONDED)
+                        return@runStep
+                    // K4 may arrive during the initial encrypted clock write, before its callback.
+                    if (art.capability(value)) return@runStep
+                    if (!ready || !owned()) return@runStep
+                    art.feedback(value)?.let {
+                        artEvent(it)
+                        drain()
+                        return@runStep
+                    }
                     val command = playbackCommand(value) ?: return@runStep
                     if (MapsNotificationListenerService.mediaAllowed) MediaWatcher.handleCommand(command)
                 }
@@ -254,7 +272,26 @@ object BleManager {
             if (update.display != null && pending.containsKey(update.frame[0]))
                 FieldDiagnostics.event(context, Signal.ReplacedPending)
             ControlledCapture.delivery("replaced", pending[update.frame[0]]?.ref)
-            pending[update.frame[0]] = update
+            // Use the legacy queue key even for extended guidance. Never allow a
+            // pending snapshot for an older protocol to overtake a new one.
+            val payload = update.display
+            val queued = if (payload != null && art.enabled) {
+                val wasTransferring = art.transferring
+                val next = art.select(payload, update.image)
+                if (wasTransferring && !art.transferring) artEvent("superseded")
+                currentRef = update.ref
+                snapshot = next
+                artEvent(when {
+                    payload == "end||" -> "clear"
+                    next.id == 0 -> "fallback"
+                    else -> "paired"
+                })
+                update.copy(frame = next.frame, image = null)
+            } else {
+                if (payload != null) ControlledCapture.artwork(update.ref, null, "legacy")
+                update
+            }
+            pending[update.frame[0]] = queued
             ControlledCapture.delivery("queued", update.ref)
             if (update.display != null) FieldDiagnostics.event(context,
                 if (update.display == "end||") Signal.ClearQueued else Signal.GuidanceQueued)
@@ -264,7 +301,8 @@ object BleManager {
         private fun drain() {
             if (writing != null) return
             while (pending.isNotEmpty()) {
-                val update = pending.remove(pending.keys.first()) ?: continue
+                val key = pending.entries.firstOrNull { it.value.display == "end||" }?.key ?: pending.keys.first()
+                val update = pending.remove(key) ?: continue
                 if (update.personal && !MapsNotificationListenerService.connected.value) {
                     ControlledCapture.delivery("cancelled", update.ref)
                     continue
@@ -274,11 +312,20 @@ object BleManager {
                 transmit(update.frame)
                 return
             }
+            if (!MapsNotificationListenerService.connected.value) return
+            val part = art.next() ?: return
+            check(owned())
+            writing = Update(part.frame, null, true, null, part = part)
+            transmit(part.frame)
         }
 
         fun close() {
             pending.values.forEach { ControlledCapture.delivery("cancelled", it.ref) }
             ControlledCapture.delivery("cancelled", writing?.ref)
+            if (art.transferring) artEvent("cancelled")
+            art.close()
+            currentRef = null
+            snapshot = null
             pending.clear()
             writing = null
             if (registered) runCatching { context.unregisterReceiver(bonds) }
@@ -292,6 +339,7 @@ object BleManager {
     fun disconnect() {
         val old = active
         active = null
+        ParkedCheck.stop(clear = false)
         if (old != null && status.value == State.CONNECTED) FieldDiagnostics.event(context, Signal.LinkClosed)
         if (old != null && status.value == State.CONNECTED) ControlledCapture.lifecycle("linkDown")
         old?.close()
@@ -301,18 +349,23 @@ object BleManager {
     }
 
     private fun write(frame: ByteArray, displayed: String? = null, personal: Boolean = false,
-                      ref: ControlledCapture.Ref? = null) {
+                      ref: ControlledCapture.Ref? = null, image: ByteArray? = null) {
         val link = active
         if (link == null || status.value != State.CONNECTED) return ControlledCapture.delivery("cancelled",ref)
-        main.post {
+        val submit = Runnable {
             if (link !== active) ControlledCapture.delivery("cancelled",ref)
-            else link.runStep("send") { enqueue(Update(frame, displayed, personal, ref)) }
+            else link.runStep("send") { enqueue(Update(frame, displayed, personal, ref, image)) }
         }
+        if (Looper.myLooper() == main.looper) submit.run() else main.post(submit)
     }
 
-    internal fun send(nav: NavData, ref: ControlledCapture.Ref? = null) = sendRaw(nav.toPayload(), true, ref)
+    internal fun send(nav: NavData, ref: ControlledCapture.Ref? = null, image: ByteArray? = null) {
+        val text = nav.toPayload(if (artEnabled) 184 else MAX_PAYLOAD)
+        write(navigationFrame(text), text, true, ref, image)
+    }
     internal fun sendRaw(payload: String, personal: Boolean = false, ref: ControlledCapture.Ref? = null) {
-        write(navigationFrame(payload), payload, personal, ref)
+        val text = payload.take(184)
+        write(navigationFrame(text), text, personal, ref)
     }
     fun sendMedia(payload: String) =
         write(byteArrayOf(77) + payload.take(192).toByteArray(Charsets.US_ASCII), personal = true)
