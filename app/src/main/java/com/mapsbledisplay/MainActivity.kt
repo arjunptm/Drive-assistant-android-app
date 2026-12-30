@@ -66,6 +66,7 @@ class MainActivity : AppCompatActivity() {
 
     private val discovery = DiscoveryMenu(this)
     private val routes = RouteMenu(this)
+    private val playback = PlaybackMenu(this)
 
     override fun onStop() {
         ParkedCheck.stop()
@@ -128,6 +129,8 @@ class MainActivity : AppCompatActivity() {
                     menu.add(0, 4, 3, "Maps metadata inspection (test)")
                 menu.add(0, 5, 4, "Journey diagnostics")
                 menu.add(0, 6, 5, "Icon discovery")
+                if (!BuildConfig.DEBUG || BuildConfig.MUSIC_TRIAL)
+                    menu.add(0, 7, 6, "Playback diagnostics")
                 setOnMenuItemClickListener { item ->
                     when (item.itemId) {
                         1 -> SetupActivity.start(this@MainActivity)
@@ -146,6 +149,7 @@ class MainActivity : AppCompatActivity() {
                         4 -> showMapsInspection()
                         5 -> FieldDiagnostics.show(this@MainActivity)
                         6 -> discovery.show()
+                        7 -> playback.show()
                     }
                     true
                 }

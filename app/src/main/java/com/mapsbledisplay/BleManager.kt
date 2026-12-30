@@ -216,7 +216,7 @@ object BleManager {
                         return@runStep
                     }
                     val command = playbackCommand(value) ?: return@runStep
-                    if (MapsNotificationListenerService.mediaAllowed) MediaWatcher.handleCommand(command)
+                    MediaWatcher.handleCommand(command)
                 }
             }
             @Deprecated("Pre-33 callback")
