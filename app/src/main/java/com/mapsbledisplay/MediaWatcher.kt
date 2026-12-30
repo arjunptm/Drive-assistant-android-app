@@ -7,6 +7,8 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.util.Log
+import android.os.SystemClock
+import android.view.KeyEvent
 
 /**
  * Beobachtet die aktiven Media-Sessions des Systems (Spotify, YouTube Music,
@@ -30,23 +32,61 @@ object MediaWatcher {
     private var controllers: List<MediaController> = emptyList()
     private var lastSent: String? = null
 
+    internal val trial = PlaybackTrial(SystemClock::elapsedRealtime, SystemClock::uptimeMillis)
+    private val callbacks = mutableMapOf<MediaController, MediaController.Callback>()
+    private fun unbind() {
+        callbacks.forEach { (controller, callback) -> controller.unregisterCallback(callback) }
+        callbacks.clear()
+    }
+
     private val sessionChanges = MediaSessionManager.OnActiveSessionsChangedListener { rebind() }
 
     fun stop() {
+        trial.detached()
         try {
             sessionManager?.removeOnActiveSessionsChangedListener(sessionChanges)
         } catch (_: SecurityException) { }
-        controllers.forEach { it.unregisterCallback(controllerCallback) }
+        unbind()
         controllers = emptyList()
         sessionManager = null
         listenerComponent = null
         lastSent = null
     }
 
-    private val controllerCallback = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) = push()
-        override fun onPlaybackStateChanged(state: PlaybackState?) = push()
-        override fun onSessionDestroyed() = rebind()
+    private fun observe(controller: MediaController) {
+        val token = controller.sessionToken
+        val callback = object : MediaController.Callback() {
+            override fun onMetadataChanged(metadata: MediaMetadata?) = push()
+            override fun onPlaybackStateChanged(state: PlaybackState?) {
+                if (trial.recording) trial.state(token, state?.state, state?.actions, true)
+                push()
+            }
+            override fun onSessionDestroyed() {
+                trial.destroyed(token)
+                rebind()
+            }
+        }
+        controller.registerCallback(callback)
+        callbacks[controller] = callback
+    }
+
+    internal fun snapshotTrial() {
+        if (!trial.recording) return
+        trial.discovery(controllers.size)
+        controllers.forEach {
+            val state = it.playbackState
+            trial.state(it.sessionToken, state?.state, state?.actions, false)
+        }
+    }
+
+    internal fun sessionStatus(): String {
+        if (!MapsNotificationListenerService.mediaAllowed) return "Listener unavailable"
+        if (BleManager.state.value != BleManager.State.CONNECTED) return "Watch offline"
+        return when (pick()?.playbackState?.state) {
+            PlaybackState.STATE_PLAYING -> "Connected · Playing"
+            PlaybackState.STATE_PAUSED -> "Connected · Paused"
+            else -> "Connected · No ready session"
+        }
     }
 
     /** Ab jetzt Media-Sessions beobachten. Mehrfachaufruf ist ok. */
@@ -75,15 +115,17 @@ object MediaWatcher {
     private fun rebind() {
         val mgr = sessionManager ?: return
         try {
-            controllers.forEach { it.unregisterCallback(controllerCallback) }
+            unbind()
             controllers = mgr.getActiveSessions(listenerComponent).orEmpty().filter {
                 it.packageName == "com.google.android.apps.youtube.music"
             }
-            controllers.forEach { it.registerCallback(controllerCallback) }
+            controllers.forEach(::observe)
         } catch (e: SecurityException) {
             Log.w(TAG, "getActiveSessions verweigert: ${e.javaClass.simpleName}")
+            unbind()
             controllers = emptyList()
         }
+        snapshotTrial()
         push()
     }
 
@@ -122,15 +164,26 @@ object MediaWatcher {
 
     /** Tasten-Kommando vom Display ausfuehren ('P' Play/Pause, 'N', 'V'). */
     fun handleCommand(cmd: Byte) {
-        if (!MapsNotificationListenerService.connected.value || BleManager.state.value != BleManager.State.CONNECTED) return
-        val c = pick() ?: return
-        val tc = c.transportControls
-        when (cmd.toInt().toChar()) {
-            'P' -> if (c.playbackState?.state == PlaybackState.STATE_PLAYING)
-                       tc.pause() else tc.play()
-            'N' -> tc.skipToNext()
-            'V' -> tc.skipToPrevious()
-            else -> return
+        val allowed = MapsNotificationListenerService.mediaAllowed
+        val linked = BleManager.state.value == BleManager.State.CONNECTED
+        val controller = if (allowed && linked) pick() else null
+        val state = controller?.playbackState
+        trial.command(cmd.toInt().toChar(), allowed, linked, controllers.size,
+            controller?.sessionToken, state?.state, state?.actions ?: 0, controller?.let(::Target))
+    }
+
+    private class Target(private val controller: MediaController) : PlaybackTarget {
+        override fun direct(action: Transport) {
+            val tc = controller.transportControls
+            when (action) {
+                Transport.PLAY -> tc.play()
+                Transport.PAUSE -> tc.pause()
+                Transport.NEXT -> tc.skipToNext()
+                Transport.PREVIOUS -> tc.skipToPrevious()
+            }
         }
+
+        override fun key(code: Int, action: Int, down: Long, at: Long): Boolean =
+            controller.dispatchMediaButtonEvent(KeyEvent(down, at, action, code, 0))
     }
 }

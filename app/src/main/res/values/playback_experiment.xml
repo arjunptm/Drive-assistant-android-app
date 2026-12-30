@@ -1,0 +1,5 @@
+<resources>
+    <string name="playback_strategy" translatable="false">%1$s   %2$s</string>
+    <string name="playback_notice" translatable="false">YouTube Music only · 10 min or 1,000 events.\nMode stays active in background. Process restart resets to A and clears the trace.</string>
+    <string name="playback_status" translatable="false">Mode %1$s · %2$s · Events %3$d\n%4$s</string>
+</resources>
