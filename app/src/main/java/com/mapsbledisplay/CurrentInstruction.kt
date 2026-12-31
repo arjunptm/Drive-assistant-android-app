@@ -7,8 +7,14 @@ internal class CurrentInstruction private constructor(val reason: String, val na
         private val prefix = rule("""^([0-9]{1,6}(?:[.,][0-9]{1,2})?) *(km|mi|ft|m)(?: *[·•,:–—-] *| +|$)""")
         private val veto = rule("""^(?:arriv(?:ing|ed)|you['’]ve arrived|you have arrived|destination reached|waypoint reached|navigation (?:cancell?ed|ended|stopped|paused)|trip ended|rerouting|recalculating|searching for gps|gps signal lost)\b""")
         private val unsafe = rule("""[\u0000-\u0008\u000a-\u001f\u007f]""")
-        private val second = rule("""(?:[;,·•] *| and | then )(?:turn|take|make|continue|keep|merge|exit|head|slight|use the|at the|arriv(?:ing|ed))\b""")
-        private val lanes = rule("""^use the (?:left|right|middle|center)(?: (?:[234]|two|three|four))? lanes? to """)
+        private val second = rule("""(?:[;,·•] *| and | or | then )(?:turn|take|make|continue|keep|merge|exit|head|slight|use the|at the|arriv(?:ing|ed))\b""")
+        private const val position = "(?:1 *st|2 *nd|3 *rd|[4-9] *th|10 *th|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)"
+        private const val side = "from (?:the )?(?:left|right)"
+        private val lanes = rule(
+            "^use the (?:(?:left|right|middle|center)(?: (?:[234]|two|three|four))? lanes?|" +
+                "$position (?:$side lane|lane $side)) to "
+        )
+        private val departure = rule("""exit (?:the )?parking lot(?: (towards?|onto) ([\p{L}\d].*))?""")
         private val circle = rule("""(?:at|enter) the (?:roundabout|traffic circle)(?:,? (.+))?""")
         private val ordinal = rule("""take the (1st|2nd|3rd|[4-9]th|1[0-9]th|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth) exit(?: (?:onto|and stay on|towards?) (.+))?""")
         private val circleDirection = rule("""(continue straight|turn (?:left|right))(?: (?:to stay on|onto|on|towards?) (.+))?""")
@@ -22,7 +28,7 @@ internal class CurrentInstruction private constructor(val reason: String, val na
         private val straight = rule("""continue (?:straight(?: (?:to stay on|on|onto|towards?) (.+))?|(?:on|onto|towards?) (.+))""")
         private val head = rule("""head (?:(?:north(?:east|west)?|south(?:east|west)?|east|west)(?:bound)?(?: on (.+))?|towards? (.+)|on(?:to)? (.+))""")
         private val german = rule("""^(?:rechts|links|geradeaus|auf|richtung|im kreisverkehr|wenden)\b""")
-        private val looksLikeCommand = rule("""^(?:turn|take|slight|sharp|merge|continue|head|make|keep|use the|at the|enter the|u[- ]?turn)\b""")
+        private val looksLikeCommand = rule("""^(?:exit (?:the )?parking lot|turn|take|slight|sharp|merge|continue|head|make|keep|use the|at the|enter the|u[- ]?turn)\b""")
 
         private class Field(val distance: String, val command: String)
 
@@ -31,6 +37,11 @@ internal class CurrentInstruction private constructor(val reason: String, val na
             val hit = prefix.find(line) ?: return Field("", line)
             return Field(hit.groupValues[1] + " " + hit.groupValues[2].lowercase(), line.substring(hit.value.length))
         }
+
+        // Only a single unambiguous primary instruction can anchor a visual continuation.
+        fun identity(f: GuidanceFields): String? =
+            listOfNotNull(f.title, f.body).map { field(it).command.lowercase() }
+                .filter { it.isNotEmpty() }.distinct().singleOrNull()
 
         fun read(f: GuidanceFields): CurrentInstruction {
             val all = listOfNotNull(f.title, f.body, f.bigText, f.bigTitle).distinct()
@@ -49,7 +60,8 @@ internal class CurrentInstruction private constructor(val reason: String, val na
             val commands = primary.map { it.command }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
             val command = commands.singleOrNull() ?: return CurrentInstruction(
                 if (commands.size > 1) "conflict" else "unsupported")
-            val inner = circle.matchEntire(command)?.groupValues?.get(1) ?: command
+            val action = command.replaceFirst(lanes, "")
+            val inner = circle.matchEntire(action)?.groupValues?.get(1) ?: action
             if (second.containsMatchIn(inner)) return CurrentInstruction("conflict")
             val distance = distances.singleOrNull().orEmpty()
             for (extra in listOfNotNull(f.bigTitle, f.bigText)) {
@@ -59,18 +71,23 @@ internal class CurrentInstruction private constructor(val reason: String, val na
                     (looksLikeCommand.containsMatchIn(alt.command) || german.containsMatchIn(alt.command)))
                     return CurrentInstruction("conflict")
             }
-            return parse(command, distance) ?: CurrentInstruction(if (f.possibleStreet) "street" else "unsupported")
+            return parse(command, action, distance) ?: CurrentInstruction(if (f.possibleStreet) "street" else "unsupported")
         }
 
-        private fun parse(command: String, distance: String): CurrentInstruction? {
+        private fun parse(command: String, action: String, distance: String): CurrentInstruction? {
             fun result(kind: String, label: String, reason: String = "command"): CurrentInstruction {
                 return CurrentInstruction(reason, NavData(kind, distance, label))
             }
             fun neutral(label: String, reason: String) = result("unknown", label, reason)
             fun tagged(prefix: String, road: String) = if (road.isEmpty()) prefix else "$prefix / $road"
 
+            departure.matchEntire(command)?.let {
+                val (_, link, target) = it.groupValues
+                if (looksLikeCommand.containsMatchIn(target) || veto.containsMatchIn(target)) return null
+                val suffix = if (target.isEmpty()) "" else " $link $target"
+                return neutral("Exit parking lot$suffix", "departure")
+            }
             // Lane position is not a turn direction. Match the actual action after it.
-            val action = command.replaceFirst(lanes, "")
             circle.matchEntire(action)?.let { hit ->
                 val inner = hit.groupValues[1]
                 if (inner.isEmpty()) return result("roundabout", "", "circle")

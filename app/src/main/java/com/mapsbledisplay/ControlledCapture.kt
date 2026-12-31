@@ -158,7 +158,7 @@ internal object ControlledCapture {
     }
 
     fun post(sbn: StatusBarNotification, f: GuidanceFields, live: Post?, tracked: Boolean,
-             ownsAfter: Boolean): Ref? {
+             ownsAfter: Boolean, refresh: Boolean, approach: ApproachGate.Decision): Ref? {
         val r = run ?: return null
         if (!NavigationSession.acceptsProvider(sbn.packageName)) return null
         val n = sbn.notification
@@ -189,7 +189,8 @@ internal object ControlledCapture {
         }
         val result = record(r,"post") { row ->
             try {
-                row.put("parser",4).put("budget",budget).put("key",key).put("category",cat).put("ongoing",ongoing)
+                row.put("parser",5).put("origin", if (refresh) "refresh" else "live")
+                    .put("approach", approach.name).put("budget",budget).put("key",key).put("category",cat).put("ongoing",ongoing)
                     .put("online",live != null).put("tracked",tracked).put("ownedAfter",ownsAfter)
                     .put("baseline",decision(base)).put("decision",decision(live))
                     .put("baselinePayload",(base as? Post.Guidance)?.nav?.toPayload()?.takeUnless(RouteLanguage::sensitive))

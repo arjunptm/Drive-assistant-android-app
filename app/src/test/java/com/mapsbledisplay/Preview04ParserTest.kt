@@ -65,7 +65,7 @@ class Preview04ParserTest {
             GuidanceFields("Turn left", "Slight right"),
             GuidanceFields("Turn left onto First St, turn right onto Elm Rd", null),
             GuidanceFields("1 mi · Turn left onto Test St then turn right", null),
-            GuidanceFields("Exit the parking lot toward North St", null),
+            GuidanceFields("Exit the parking lot toward", null),
             GuidanceFields("100 ft · West Ave & First St", null),
             GuidanceFields("200 ft", "Slight Left Lane"),
             GuidanceFields("200 ft", "Turn Left Road"),

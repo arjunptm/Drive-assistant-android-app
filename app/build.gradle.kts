@@ -21,8 +21,8 @@ android {
         minSdk = 26
         targetSdk = 34
         buildConfigField("boolean", "MUSIC_TRIAL", "false")
-        versionCode = 9
-        versionName = "0.23-e1a"
+        versionCode = 10
+        versionName = "0.23-preview05"
     }
 
     signingConfigs {
