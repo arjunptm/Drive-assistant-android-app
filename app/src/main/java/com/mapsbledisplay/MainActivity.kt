@@ -131,6 +131,8 @@ class MainActivity : AppCompatActivity() {
                 menu.add(0, 6, 5, "Icon discovery")
                 if (!BuildConfig.DEBUG || BuildConfig.MUSIC_TRIAL)
                     menu.add(0, 7, 6, "Playback diagnostics")
+                if (!BuildConfig.DEBUG)
+                    menu.add(0, 8, 7, "Album artwork check")
                 setOnMenuItemClickListener { item ->
                     when (item.itemId) {
                         1 -> SetupActivity.start(this@MainActivity)
@@ -139,6 +141,7 @@ class MainActivity : AppCompatActivity() {
                             .setMessage(R.string.forget_instructions)
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(R.string.forget_phone) { _, _ ->
+                                AlbumCheck.stop()
                                 IconDiscovery.setEnabled(applicationContext, false)
                                 ControlledCapture.stop(interrupted = true)
                                 if (!CompanionPairing.forget(this@MainActivity)) {
@@ -150,6 +153,7 @@ class MainActivity : AppCompatActivity() {
                         5 -> FieldDiagnostics.show(this@MainActivity)
                         6 -> discovery.show()
                         7 -> playback.show()
+                        8 -> AlbumCheck.show(this@MainActivity)
                     }
                     true
                 }

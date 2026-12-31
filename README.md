@@ -1,6 +1,6 @@
 # Drive Assistant — Android App
 
-> [Navigation Preview 05](NAVIGATION05.md) is an offline candidate. The installed baseline is [Stage E1 build 9](PLAYBACK.md) with Preview 04 Navigation.
+> [Navigation Preview 05](NAVIGATION05.md) is the accepted installed baseline. The [Media artwork check](ALBUM.md) is an isolated offline study above it.
 
 > **Smart Keychain fork.** This review branch removes raw notification, media and peer identifiers from diagnostic logs. Use synthetic parser examples. BLE peer trust is still under review. See [the project audit](https://github.com/arjunptm/smart-keychain/issues/13) before following the upstream installation instructions below.
 

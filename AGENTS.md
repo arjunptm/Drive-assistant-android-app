@@ -1,5 +1,7 @@
 # Smart Keychain fork
 
+For [Stage E artwork](ALBUM.md) build the isolated 0.23-artstudy (11) unsigned above Preview 05. Use AlbumStudyTest and both complete suites, release assembly, vital lint and a full lint comparison with build 10. The temporary phone-only check is release-only and must stay opt-in behind mediaAllowed and YouTube Music filtering. Keep URI loads, listening history, media logs, BLE artwork and HID out of the check. Retain no cover output or identity in reports. Deployment requires separate authorization.
+
 For Navigation Preview 05 run Preview05Test alongside both complete suites. Use unsigned version 10 and compare lint and packaged manifest with E1 build 9. The release-class recording adapter post04 selects the current structured parser from the specified build. Run the central analyzer with matching classes for parser 5 archives. Preserve live versus refresh provenance and never arm ApproachGate from a restored snapshot. See [Navigation notes](NAVIGATION05.md).
 
 For [E1](PLAYBACK.md) run PlaybackTrialTest with both suites, unsigned assembly and vital lint. Compare full release lint to build 8 without suppressions. Keep mode and recording process-local. Preserve the mediaAllowed gate before session access, YouTube Music filtering before inspection, the D2 byte contract and Mode A control. Never treat event delivery as audibility. Physical comparison and signing require separate approval.
