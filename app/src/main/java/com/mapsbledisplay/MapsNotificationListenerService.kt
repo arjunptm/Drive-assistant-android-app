@@ -158,6 +158,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
     }
     private fun releaseAccess() {
         if (bound !== this) return
+        AlbumCheck.stop()
         IconDiscovery.invalidate()
         handler.removeCallbacks(expireProbe)
         probe = null
