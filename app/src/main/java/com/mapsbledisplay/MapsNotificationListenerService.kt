@@ -25,6 +25,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
     }
 
     private val session = NavigationSession()
+    private val approach = ApproachGate()
     private val handler = Handler(Looper.getMainLooper())
     private var probe: MapsMetadataProbe? = null
     private val expireProbe = Runnable { probe?.stop() }
@@ -42,7 +43,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
             BleManager.sendRaw("end||", ref = ControlledCapture.expiry())
         }
     }
-    private fun clear() { cancelRemoval(); session.reset() }
+    private fun clear() { cancelRemoval(); approach.reset(); session.reset() }
 
     override fun onCreate() {
         super.onCreate()
@@ -54,7 +55,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
         ParkedCheck.stop()
         try { probe?.sample(sbn) } catch (_: RuntimeException) { probe?.stop() }
         count(Signal.MapsPost)
-        processPosted(sbn)
+        processPosted(sbn, refresh = false)
         if (bound === this && connected.value && sbn.isOngoing &&
             (sbn.notification.category == "navigation" || sbn.notification.category == "service")) {
             try { IconDiscovery.inspect(this, sbn, FieldDiagnostics.active(this)) }
@@ -62,11 +63,12 @@ class MapsNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private fun processPosted(sbn: StatusBarNotification) {
+    private fun processPosted(sbn: StatusBarNotification, refresh: Boolean) {
         if (!connected.value || bound !== this) return
         val online = BleManager.state.value == BleManager.State.CONNECTED
         val survey = FieldDiagnostics.active(this)
         if (!online) {
+            approach.reset()
             count(Signal.OfflineSkip)
             if (!survey && !ControlledCapture.active) return
         }
@@ -78,14 +80,14 @@ class MapsNotificationListenerService : NotificationListenerService() {
         } catch (_: RuntimeException) { GuidanceFields(null, null, malformed = true) }
         val post = if (online) fields.post04(session, sbn.key, sbn.isOngoing, note.category) else null
         if (post != null && post != Post.Ignore) cancelRemoval()
+        val art = if (post is Post.Guidance && BleManager.artEnabled) MapsArt.read(this, note) else null
+        val decision = approach.select(sbn.key, tracked, refresh, fields, post, art,
+            android.os.SystemClock.elapsedRealtime())
         val ref = try {
-            ControlledCapture.post(sbn, fields, post, tracked, session.owns(sbn.key))
+            ControlledCapture.post(sbn, fields, post, tracked, session.owns(sbn.key), refresh, decision)
         } catch (_: Exception) { ControlledCapture.lifecycle("error"); null }
         when (post) {
-            is Post.Guidance -> {
-                val art = if (BleManager.artEnabled) MapsArt.read(this, note) else null
-                BleManager.send(post.nav, ref, art)
-            }
+            is Post.Guidance -> BleManager.send(post.nav, ref, art, decision == ApproachGate.Decision.Hint)
             Post.Clear -> BleManager.sendRaw("end||", ref = ref)
             Post.Ignore, null -> Unit
         }
@@ -100,6 +102,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
         val scheduled = session.removed(sbn.key)
         ControlledCapture.remove(sbn.key, scheduled)
         if (scheduled) {
+            approach.reset()
             cancelRemoval()
             removalPending = true
             count(Signal.RemovalScheduled)
@@ -118,7 +121,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
             count(Signal.Refresh)
             ControlledCapture.lifecycle("refresh")
             activeNotifications?.filter { NavigationSession.acceptsProvider(it.packageName) }
-                ?.sortedBy { it.postTime }?.forEach(::processPosted)
+                ?.sortedBy { it.postTime }?.forEach { processPosted(it, refresh = true) }
             if (mediaAllowed) MediaWatcher.start(this)
         } catch (_: SecurityException) { releaseAccess() }
     }

@@ -30,7 +30,7 @@ object BleManager {
     private val main = Handler(Looper.getMainLooper())
     private data class Update(val frame: ByteArray, val display: String?, val personal: Boolean,
                               val ref: ControlledCapture.Ref?, val image: ByteArray? = null,
-                              val part: ArtStream.Part? = null)
+                              val part: ArtStream.Part? = null, val hint: Boolean = false)
     @Volatile private var active: Link? = null
     internal val artEnabled get() = active?.art?.enabled == true
     private val manager get() = context.getSystemService(BluetoothManager::class.java)
@@ -277,7 +277,7 @@ object BleManager {
             val payload = update.display
             val queued = if (payload != null && art.enabled) {
                 val wasTransferring = art.transferring
-                val next = art.select(payload, update.image)
+                val next = art.select(ApproachGate.wire(payload, update.hint), update.image)
                 if (wasTransferring && !art.transferring) artEvent("superseded")
                 currentRef = update.ref
                 snapshot = next
@@ -349,19 +349,20 @@ object BleManager {
     }
 
     private fun write(frame: ByteArray, displayed: String? = null, personal: Boolean = false,
-                      ref: ControlledCapture.Ref? = null, image: ByteArray? = null) {
+                      ref: ControlledCapture.Ref? = null, image: ByteArray? = null, hint: Boolean = false) {
         val link = active
         if (link == null || status.value != State.CONNECTED) return ControlledCapture.delivery("cancelled",ref)
         val submit = Runnable {
             if (link !== active) ControlledCapture.delivery("cancelled",ref)
-            else link.runStep("send") { enqueue(Update(frame, displayed, personal, ref, image)) }
+            else link.runStep("send") { enqueue(Update(frame, displayed, personal, ref, image, hint = hint)) }
         }
         if (Looper.myLooper() == main.looper) submit.run() else main.post(submit)
     }
 
-    internal fun send(nav: NavData, ref: ControlledCapture.Ref? = null, image: ByteArray? = null) {
+    internal fun send(nav: NavData, ref: ControlledCapture.Ref? = null, image: ByteArray? = null,
+                      hint: Boolean = false) {
         val text = nav.toPayload(if (artEnabled) 184 else MAX_PAYLOAD)
-        write(navigationFrame(text), text, true, ref, image)
+        write(navigationFrame(text), text, true, ref, image, hint && image != null)
     }
     internal fun sendRaw(payload: String, personal: Boolean = false, ref: ControlledCapture.Ref? = null) {
         val text = payload.take(184)
