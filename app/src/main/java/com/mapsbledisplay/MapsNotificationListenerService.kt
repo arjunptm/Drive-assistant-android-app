@@ -51,7 +51,11 @@ class MapsNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null || !NavigationSession.acceptsProvider(sbn.packageName)) return
+        if (sbn == null) return
+        if (!NavigationSession.acceptsProvider(sbn.packageName)) {
+            if (bound === this && MediaStudy.active && mediaAllowed) MediaStudy.posted(sbn)
+            return
+        }
         ParkedCheck.stop()
         try { probe?.sample(sbn) } catch (_: RuntimeException) { probe?.stop() }
         count(Signal.MapsPost)
@@ -159,6 +163,7 @@ class MapsNotificationListenerService : NotificationListenerService() {
     private fun releaseAccess() {
         if (bound !== this) return
         AlbumCheck.stop()
+        MediaStudy.stop("Listener lost")
         IconDiscovery.invalidate()
         handler.removeCallbacks(expireProbe)
         probe = null

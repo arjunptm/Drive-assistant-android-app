@@ -1,6 +1,6 @@
 # Media artwork check · Stage E
 
-[Smart Keychain #63](https://github.com/arjunptm/smart-keychain/issues/63) is a separate offline study above Android Preview 05. The unsigned review build is 0.23-artstudy (11). Keep the installed build 10 for ordinary use. No HID or BLE artwork protocol change. Playback diagnostics and controls stay independent.
+[Smart Keychain #63](https://github.com/arjunptm/smart-keychain/issues/63) is a separate offline study above Android Preview 05. The unsigned review build is 0.23-artstudy (11). The subsequent [E2A handoff](MEDIA-STUDY.md) supersedes this original build note. The signed study 11 is now installed. No HID or BLE artwork protocol change. Playback diagnostics and controls stay independent.
 
 ## Proposed stationary check
 

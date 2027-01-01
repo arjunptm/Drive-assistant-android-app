@@ -21,8 +21,8 @@ android {
         minSdk = 26
         targetSdk = 34
         buildConfigField("boolean", "MUSIC_TRIAL", "false")
-        versionCode = 11
-        versionName = "0.23-artstudy"
+        versionCode = 12
+        versionName = "0.24-mediastudy"
     }
 
     signingConfigs {

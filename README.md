@@ -1,6 +1,6 @@
 # Drive Assistant — Android App
 
-> [Navigation Preview 05](NAVIGATION05.md) is the accepted installed baseline. The [Media artwork check](ALBUM.md) is an isolated offline study above it.
+> [E2A Media capabilities](MEDIA-STUDY.md) adds an opt-in two-provider phone study to the unsigned build 12 candidate. The installed pair remains [Navigation Preview 05](NAVIGATION05.md) firmware and the signed [Media artwork check](ALBUM.md) build 11. Live controls still target YouTube Music.
 
 > **Smart Keychain fork.** This review branch removes raw notification, media and peer identifiers from diagnostic logs. Use synthetic parser examples. BLE peer trust is still under review. See [the project audit](https://github.com/arjunptm/smart-keychain/issues/13) before following the upstream installation instructions below.
 
