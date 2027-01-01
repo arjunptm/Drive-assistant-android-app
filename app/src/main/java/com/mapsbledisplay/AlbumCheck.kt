@@ -181,7 +181,7 @@ internal object AlbumCheck {
         }
     }
 
-    private fun read(md: MediaMetadata, current: () -> Boolean): AlbumResult {
+    internal fun read(md: MediaMetadata, current: () -> Boolean): AlbumResult {
         val art = MediaMetadata.METADATA_KEY_ART
         val album = MediaMetadata.METADATA_KEY_ALBUM_ART
         val icon = MediaMetadata.METADATA_KEY_DISPLAY_ICON

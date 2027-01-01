@@ -2,4 +2,11 @@
     <string name="playback_strategy" translatable="false">%1$s   %2$s</string>
     <string name="playback_notice" translatable="false">YouTube Music only · 10 min or 1,000 events.\nMode stays active in background. Process restart resets to A and clears the trace.</string>
     <string name="playback_status" translatable="false">Mode %1$s · %2$s · Events %3$d\n%4$s</string>
+    <string name="media_export" translatable="false">Export stopped report</string>
+    <string name="media_study_notice" translatable="false">While parked, switch players or tracks. Close this window to continue for up to 30 min. Provider, timing, action and image statistics stay in memory until manual export. No titles or covers. Choose internal storage → Documents.</string>
+    <string name="media_recording" translatable="false">Recording</string>
+    <string name="media_off" translatable="false">Off</string>
+    <string name="media_no_listener" translatable="false">Listener unavailable</string>
+    <string name="media_stop" translatable="false">Stop and review</string>
+    <string name="media_start" translatable="false">Start study</string>
 </resources>

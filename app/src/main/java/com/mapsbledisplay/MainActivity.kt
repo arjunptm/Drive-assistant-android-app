@@ -67,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private val discovery = DiscoveryMenu(this)
     private val routes = RouteMenu(this)
     private val playback = PlaybackMenu(this)
+    private val capabilities = CapabilityMenu(this)
 
     override fun onStop() {
         ParkedCheck.stop()
@@ -133,6 +134,7 @@ class MainActivity : AppCompatActivity() {
                     menu.add(0, 7, 6, "Playback diagnostics")
                 if (!BuildConfig.DEBUG)
                     menu.add(0, 8, 7, "Album artwork check")
+                if (!BuildConfig.DEBUG) menu.add(0, 9, 8, "Media capabilities")
                 setOnMenuItemClickListener { item ->
                     when (item.itemId) {
                         1 -> SetupActivity.start(this@MainActivity)
@@ -142,6 +144,7 @@ class MainActivity : AppCompatActivity() {
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(R.string.forget_phone) { _, _ ->
                                 AlbumCheck.stop()
+                                MediaStudy.stop("Forget")
                                 IconDiscovery.setEnabled(applicationContext, false)
                                 ControlledCapture.stop(interrupted = true)
                                 if (!CompanionPairing.forget(this@MainActivity)) {
@@ -154,6 +157,7 @@ class MainActivity : AppCompatActivity() {
                         6 -> discovery.show()
                         7 -> playback.show()
                         8 -> AlbumCheck.show(this@MainActivity)
+                        9 -> capabilities.show()
                     }
                     true
                 }
